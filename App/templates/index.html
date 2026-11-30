@@ -2179,7 +2179,7 @@
       background: rgba(15, 23, 42, 0.6);
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
-      z-index: 9998;
+      z-index: 10050;
       opacity: 0;
       transition: opacity 0.25s ease;
     }
@@ -2196,7 +2196,7 @@
       max-width: 85vw;
       background: var(--sur);
       border-left: 1px solid var(--bdr);
-      z-index: 9999;
+      z-index: 10051;
       transform: translateX(100%);
       transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
       display: flex;
@@ -2215,12 +2215,15 @@
       align-items: center;
       justify-content: space-between;
       background: var(--sur2);
+      flex-shrink: 0;
     }
 
     .m-drawer-body {
       padding: 16px;
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
       gap: 16px;
@@ -2230,6 +2233,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
+      flex-shrink: 0;
     }
 
     .m-fl {
@@ -2257,12 +2261,48 @@
       border-color: var(--accent);
     }
 
+    .m-ms-list {
+      background: var(--sur2);
+      border: 1px solid var(--bdr2);
+      border-radius: 8px;
+      max-height: 170px;
+      overflow-y: auto;
+      padding: 2px 0;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .m-ms-opt {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 12px;
+      font-size: 13px;
+      color: var(--tx);
+      cursor: pointer;
+      user-select: none;
+      border-bottom: 1px solid var(--bdr);
+    }
+
+    .m-ms-opt:last-child {
+      border-bottom: none;
+    }
+
+    .m-ms-opt input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+      margin: 0;
+    }
+
     .m-drawer-ftr {
       padding: 14px 16px;
+      padding-bottom: max(14px, env(safe-area-inset-bottom, 14px));
       border-top: 1px solid var(--bdr);
       display: flex;
       gap: 10px;
       background: var(--sur2);
+      flex-shrink: 0;
     }
 
     .m-btn-apply {
@@ -5194,10 +5234,11 @@
         <input type="text" id="m-party-input" class="m-inp" placeholder="Search Party..." />
       </div>
       <div class="m-fg m-sales-pur-field">
-        <label class="m-fl">Rice Variety / Item</label>
-        <select id="m-variety-select" class="m-inp">
-          <option value="">All Varieties</option>
-        </select>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="m-fl" style="margin:0;">Rice Variety / Item <span id="m-variety-cnt" style="color:var(--accent); font-weight:700; margin-left:4px;"></span></label>
+          <button type="button" id="m-variety-clear" onclick="clearMobileVarieties()" style="display:none; background:none; border:none; color:var(--accent); font-size:11px; font-weight:600; cursor:pointer; padding:0;">Clear</button>
+        </div>
+        <div id="m-variety-list" class="m-ms-list"></div>
       </div>
 
       <!-- Journal Specific Fields -->
@@ -5528,14 +5569,30 @@
       }
     }
      /* ═══════════════════════════════════════════════════════════ MOBILE FILTER DRAWER & CARDS */
+    function updateMobileVarietyCount() {
+      const list = document.getElementById('m-variety-list');
+      const cntEl = document.getElementById('m-variety-cnt');
+      const clrEl = document.getElementById('m-variety-clear');
+      if (!list) return;
+      const count = list.querySelectorAll('input[type="checkbox"]:checked').length;
+      if (cntEl) cntEl.textContent = count > 0 ? `(${count})` : '';
+      if (clrEl) clrEl.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+
+    function clearMobileVarieties() {
+      const list = document.getElementById('m-variety-list');
+      if (list) list.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = false);
+      updateMobileVarietyCount();
+    }
+
     function openMobileFilterDrawer() {
       const drawer = document.getElementById('mobileFilterDrawer');
       const backdrop = document.getElementById('mobileDrawerBackdrop');
       const activePage = document.querySelector('.main .page.active')?.id || 'page-orders';
       const isJournal = (activePage === 'page-journal');
 
-      document.querySelectorAll('.m-sales-pur-field').forEach(el => el.style.display = isJournal ? 'none' : 'block');
-      document.querySelectorAll('.m-journal-field').forEach(el => el.style.display = isJournal ? 'block' : 'none');
+      document.querySelectorAll('.m-sales-pur-field').forEach(el => el.style.display = isJournal ? 'none' : 'flex');
+      document.querySelectorAll('.m-journal-field').forEach(el => el.style.display = isJournal ? 'flex' : 'none');
 
       if (isJournal) {
         if (document.getElementById('m-jama-input')) document.getElementById('m-jama-input').value = document.getElementById('jf-dr')?.value || '';
@@ -5543,22 +5600,12 @@
         if (document.getElementById('m-from-date')) document.getElementById('m-from-date').value = document.getElementById('jf-from')?.value || '';
         if (document.getElementById('m-to-date')) document.getElementById('m-to-date').value = document.getElementById('jf-to')?.value || '';
       } else {
-        const varSelect = document.getElementById('m-variety-select');
-        if (varSelect) {
-          const currentSelected = varSelect.value;
-          let varietiesList = [];
-
-          if (activePage === 'page-orders') {
-            const panel = document.getElementById('ms-variety-panel');
-            if (panel) {
-              varietiesList = [...panel.querySelectorAll('input')].map(c => c.value).filter(Boolean);
-            }
-          } else if (activePage === 'page-purchases') {
-            const panel = document.getElementById('pur-ms-variety-panel');
-            if (panel) {
-              varietiesList = [...panel.querySelectorAll('input')].map(c => c.value).filter(Boolean);
-            }
-          }
+        const varListEl = document.getElementById('m-variety-list');
+        if (varListEl) {
+          const msId = (activePage === 'page-purchases') ? 'pur-ms-variety' : 'ms-variety';
+          const panel = document.getElementById(msId + '-panel');
+          const selectedSet = new Set(typeof getMsVals === 'function' ? getMsVals(msId) : []);
+          let varietiesList = panel ? [...panel.querySelectorAll('input')].map(c => c.value).filter(Boolean) : [];
 
           if (!varietiesList.length) {
             const varSet = new Set();
@@ -5570,11 +5617,14 @@
             varietiesList = [...varSet].sort();
           }
 
-          let optsHtml = `<option value="">All Varieties</option>`;
-          varietiesList.forEach(v => {
-            optsHtml += `<option value="${esc(v)}"${v === currentSelected ? ' selected' : ''}>${esc(v)}</option>`;
-          });
-          varSelect.innerHTML = optsHtml;
+          if (varietiesList.length) {
+            varListEl.innerHTML = varietiesList.map(v =>
+              `<label class="m-ms-opt"><input type="checkbox" value="${esc(v)}"${selectedSet.has(v) ? ' checked' : ''} onchange="updateMobileVarietyCount()"> <span>${esc(v)}</span></label>`
+            ).join('');
+          } else {
+            varListEl.innerHTML = `<div style="padding:8px 12px; font-size:12px; color:var(--tx3);">No varieties available</div>`;
+          }
+          updateMobileVarietyCount();
         }
 
         if (activePage === 'page-orders') {
@@ -5631,7 +5681,7 @@
         const billVal = (document.getElementById('m-bill-input')?.value || '').trim();
         const brokerVal = (document.getElementById('m-broker-input')?.value || '').trim();
         const partyVal = (document.getElementById('m-party-input')?.value || '').trim();
-        const selectedVar = document.getElementById('m-variety-select')?.value || '';
+        const selectedVars = [...document.querySelectorAll('#m-variety-list input[type="checkbox"]:checked')].map(c => c.value);
         const payVal = document.getElementById('m-payment-select')?.value || 'all';
 
         if (activePage === 'page-orders') {
@@ -5655,7 +5705,7 @@
           const panel = document.getElementById('ms-variety-panel');
           if (panel) {
             panel.querySelectorAll('input').forEach(chk => {
-              chk.checked = selectedVar ? (chk.value === selectedVar) : false;
+              chk.checked = selectedVars.includes(chk.value);
             });
             if (typeof msChange === 'function') msChange('ms-variety');
           }
@@ -5682,7 +5732,7 @@
           const panel = document.getElementById('pur-ms-variety-panel');
           if (panel) {
             panel.querySelectorAll('input').forEach(chk => {
-              chk.checked = selectedVar ? (chk.value === selectedVar) : false;
+              chk.checked = selectedVars.includes(chk.value);
             });
             if (typeof msChange === 'function') msChange('pur-ms-variety');
           }
@@ -5700,7 +5750,7 @@
       if (document.getElementById('m-party-input')) document.getElementById('m-party-input').value = '';
       if (document.getElementById('m-jama-input')) document.getElementById('m-jama-input').value = '';
       if (document.getElementById('m-kharchu-input')) document.getElementById('m-kharchu-input').value = '';
-      if (document.getElementById('m-variety-select')) document.getElementById('m-variety-select').value = '';
+      clearMobileVarieties();
       if (document.getElementById('m-from-date')) document.getElementById('m-from-date').value = '';
       if (document.getElementById('m-to-date')) document.getElementById('m-to-date').value = '';
       if (document.getElementById('m-payment-select')) document.getElementById('m-payment-select').value = 'all';
