@@ -35,6 +35,12 @@ MDB_FILE=D:\ \  2025-2026.mdb
 ENABLE_UPDATES = False
 
 
+# ── ANALYTICS & SMART ASK AGENT (Admin Only) ─────────────────────
+# Turn off the entire Analytics tab & Ask bar by setting this to False
+# (can also be overridden via Railway env var SHOW_ANALYTICS=False)
+SHOW_ANALYTICS = True
+
+
 # ── PUSH NOTIFICATIONS (Web Push / PWA) ──────────────────────────
 # IMPORTANT: These VAPID keys are permanent. Do NOT regenerate them.
 # Regenerating keys will invalidate all existing iPhone subscriptions.

@@ -167,7 +167,7 @@ def create_tenant(company_name, company_code, admin_password, months=12, show_st
 
     return True, "Tenant created successfully", tenant_info
 
-def update_tenant_status(license_key, status=None, expiry_date=None, show_stocks=None, show_bi_reports=None):
+def update_tenant_status(license_key, status=None, expiry_date=None, show_stocks=None, show_bi_reports=None, show_analytics=None):
     tenants = load_tenants()
     tenant = tenants.get(license_key)
     if not tenant:
@@ -188,6 +188,8 @@ def update_tenant_status(license_key, status=None, expiry_date=None, show_stocks
         tenant['show_stocks'] = bool(show_stocks)
     if show_bi_reports is not None:
         tenant['show_bi_reports'] = bool(show_bi_reports)
+    if show_analytics is not None:
+        tenant['show_analytics'] = bool(show_analytics)
 
     tenants[license_key] = tenant
     save_tenants(tenants)

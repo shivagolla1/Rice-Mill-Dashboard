@@ -2570,6 +2570,178 @@
 
 
 
+
+    /* ═══════════════════════════════════════════════════════════ ANALYTICS TAB & ASK AGENT */
+    .an-ask-box {
+      background: var(--sur);
+      border: 1px solid var(--bdr);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    }
+    .an-ask-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .an-ask-inp {
+      flex: 1;
+      background: var(--sur2);
+      border: 1px solid var(--bdr2);
+      border-radius: 9px;
+      padding: 11px 14px;
+      font-size: 13.5px;
+      font-family: var(--font);
+      color: var(--tx);
+      outline: none;
+    }
+    .an-ask-inp:focus {
+      border-color: var(--accent);
+    }
+    .an-ask-btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 9px;
+      padding: 11px 20px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .an-ask-btn:hover {
+      background: var(--accent-lt);
+    }
+    .an-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 10px;
+    }
+    .an-chip {
+      background: var(--sur2);
+      border: 1px solid var(--bdr2);
+      color: var(--tx2);
+      border-radius: 20px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .an-chip:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .an-ask-res {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--bdr);
+    }
+    .an-interp {
+      font-size: 11.5px;
+      color: var(--tx3);
+      margin-bottom: 8px;
+      font-weight: 500;
+    }
+    .an-answer {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--tx);
+      margin-bottom: 12px;
+      line-height: 1.5;
+    }
+    .an-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      background: var(--sur);
+      border: 1px solid var(--bdr);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+    .an-sel {
+      background: var(--sur2);
+      border: 1px solid var(--bdr2);
+      border-radius: 7px;
+      padding: 6px 10px;
+      color: var(--tx);
+      font-size: 12.5px;
+      font-family: var(--font);
+    }
+    .an-period-lbl {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--tx2);
+      font-weight: 500;
+    }
+    .an-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .an-delta {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      margin-top: 4px;
+    }
+    .an-delta.up { background: rgba(34,139,68,0.12); color: #1f7a3d; }
+    .an-delta.dn { background: rgba(185,56,41,0.12); color: #b93829; }
+    .an-delta.neu { background: var(--sur2); color: var(--tx2); }
+    .an-sec-card {
+      background: var(--sur);
+      border: 1px solid var(--bdr);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .an-sec-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .an-sec-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--tx);
+      margin: 0;
+    }
+    .an-paddy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .an-paddy-item {
+      background: var(--sur2);
+      border: 1px solid var(--bdr);
+      border-radius: 9px;
+      padding: 12px 14px;
+    }
+    .an-paddy-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--tx);
+      margin-bottom: 4px;
+    }
+    .an-paddy-rate {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+    .an-paddy-sub {
+      font-size: 11.5px;
+      color: var(--tx2);
+      margin-top: 3px;
+    }
   </style>
 
 </head>
@@ -2647,6 +2819,12 @@
             <path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z" />
           </svg></span>
         <span class="nav-txt"> BI Reports</span>
+      </div>
+      {% endif %}
+      {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
+      <div class="nav-item" data-page="analytics">
+        <span class="nav-icon">📊</span>
+        <span class="nav-txt"> Analytics</span>
       </div>
       {% endif %}
       {% if user and (user.role == 'admin' or session.get('is_super_admin')) %}
@@ -3169,6 +3347,68 @@
     </div>
     {% endif %}
 
+    <!-- ANALYTICS & ASK AGENT (ADMIN ONLY) -->
+    {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
+    <div class="page" id="page-analytics">
+      <div class="ph ph-sticky">
+        <div class="screen-header-title">
+          <div class="pt">Analytics &amp; Smart Search</div>
+          <div class="ps">Year-over-Year Comparison, Paddy Avg Pricing &amp; Instant Data Lookup</div>
+        </div>
+      </div>
+
+      <div class="pc">
+        <!-- Ask Your Data Agent -->
+        <div class="an-ask-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px; flex-wrap:wrap;">
+            <div style="font-size:14.5px; font-weight:700; color:var(--tx);">🔎 Ask Your Data (Instant Local Search)</div>
+            <div style="font-size:11.5px; color:var(--tx3);">100% private &amp; local SQLite lookup — zero API cost</div>
+          </div>
+          <div class="an-ask-row">
+            <input type="text" id="an-ask-input" class="an-ask-inp"
+              placeholder="e.g., What have we paid Sri Sai Traders? | Avg price of Paddy KNM in Oct 2026 | Pending purchase balances"
+              onkeydown="if(event.key==='Enter') runAnalyticsAsk()" />
+            <button type="button" class="an-ask-btn" id="an-ask-btn" onclick="runAnalyticsAsk()">Ask</button>
+          </div>
+          <div class="an-chips">
+            <span class="an-chip" onclick="quickAsk('Compare Paddy KNM price this year vs last year')">Compare Paddy KNM price YoY</span>
+            <span class="an-chip" onclick="quickAsk('Pending purchase balances')">Pending purchase balances</span>
+            <span class="an-chip" onclick="quickAsk('Pending sales receivables')">Pending sales receivables</span>
+            <span class="an-chip" onclick="quickAsk('Top 10 vendors by spend')">Top 10 vendors by spend</span>
+            <span class="an-chip" onclick="quickAsk('Top 10 buyers by revenue')">Top 10 buyers by revenue</span>
+            <span class="an-chip" onclick="quickAsk('Total sales this year vs last year')">Total sales YoY</span>
+          </div>
+          <div id="an-ask-results" class="an-ask-res" style="display:none;"></div>
+        </div>
+
+        <!-- YoY Period & Year Controls -->
+        <div class="an-toolbar">
+          <div class="fg">
+            <span class="fl">Prior Year</span>
+            <select id="an-yr-a" class="an-sel" onchange="loadAnalyticsOverview()"></select>
+          </div>
+          <div style="font-weight:700; color:var(--tx3); padding-top:14px;">vs</div>
+          <div class="fg">
+            <span class="fl">Current Year</span>
+            <select id="an-yr-b" class="an-sel" onchange="loadAnalyticsOverview()"></select>
+          </div>
+          <div class="fg">
+            <span class="fl">Comparison Window</span>
+            <div class="ia-btn-group">
+              <button type="button" class="ia-btn active" id="an-pm-ytd" onclick="setAnPeriodMode('ytd')">Same Period To-Date</button>
+              <button type="button" class="ia-btn" id="an-pm-full" onclick="setAnPeriodMode('full')">Full Year</button>
+            </div>
+          </div>
+          <div class="an-period-lbl" id="an-period-label">Loading…</div>
+        </div>
+
+        <div id="an-main-content">
+          <div class="loading"><div class="spin"></div>Building analytics index…</div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
     <!-- JOURNAL -->
 
     <div class="page" id="page-journal">
@@ -3269,12 +3509,13 @@
 
     let allOrders = [], orderSort = { col: 'loaded_date', dir: -1 }, payFilter = 'all', filterLateOnly = false;
     let allPurchases = [], purSort = { col: 'loaded_date', dir: -1 }, purPayFilter = 'all';
-    let chartsInit = false, stocksLoaded = false, jnlLoaded = false, purLoaded = false;
+    let chartsInit = false, stocksLoaded = false, jnlLoaded = false, purLoaded = false, analyticsLoaded = false;
 
     /* NAV */
     document.querySelectorAll('.nav-item').forEach(el => {
       el.addEventListener('click', () => {
         const p = el.dataset.page;
+        if (!p) return;
         document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
         document.querySelectorAll('.page').forEach(pg => pg.classList.remove('active'));
         el.classList.add('active');
@@ -3283,6 +3524,7 @@
         if (p === 'journal' && !jnlLoaded) loadJournal();
         if (p === 'stocks' && !stocksLoaded) loadStocks();
         if (p === 'stats' && typeof loadBiStats !== 'undefined' && !chartsInit) { chartsInit = true; loadBiStats(); }
+        if (p === 'analytics' && typeof loadAnalyticsOverview === 'function' && !analyticsLoaded) { analyticsLoaded = true; loadAnalyticsOverview(); }
       });
     });
     document.addEventListener('click', e => {
@@ -6030,6 +6272,359 @@
     })();
 
   </script>
+
+  {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
+  <script>
+    let anData = null;
+    let anPeriodMode = 'ytd';
+    let anVarMode = 'purchases';
+    let anRankGroup = 'vendors';
+    let anRankYear = 'b';
+
+    function setAnPeriodMode(mode) {
+      anPeriodMode = mode;
+      document.getElementById('an-pm-ytd').classList.toggle('active', mode === 'ytd');
+      document.getElementById('an-pm-full').classList.toggle('active', mode === 'full');
+      loadAnalyticsOverview();
+    }
+
+    function anFmtDelta(diff, pct, suffix = '', isCurrency = false) {
+      if (diff === null || diff === undefined) return '<span class="an-delta neu">—</span>';
+      if (!anData || !anData.yr_a) return '<span class="an-delta neu">Single year loaded</span>';
+      const cls = diff > 0 ? 'up' : (diff < 0 ? 'dn' : 'neu');
+      const sign = diff > 0 ? '+' : '';
+      const diffTxt = isCurrency ? `${sign}Rs. ${fmt(diff, 0)}` : `${sign}${fmt(diff, suffix ? 2 : 0)}${suffix}`;
+      const pctTxt = (pct !== null && pct !== undefined) ? ` (${pct > 0 ? '+' : ''}${pct}%)` : '';
+      return `<span class="an-delta ${cls}">${diffTxt}${pctTxt}</span>`;
+    }
+
+    async function loadAnalyticsOverview() {
+      const yrA = document.getElementById('an-yr-a')?.value || '';
+      const yrB = document.getElementById('an-yr-b')?.value || '';
+      const params = new URLSearchParams({ period_mode: anPeriodMode });
+      if (yrA) params.set('yr_a', yrA);
+      if (yrB) params.set('yr_b', yrB);
+
+      const container = document.getElementById('an-main-content');
+      container.innerHTML = `<div class="loading"><div class="spin"></div>Loading analytics…</div>`;
+
+      try {
+        const res = await fetch('/api/analytics/overview?' + params.toString());
+        const data = await res.json();
+        if (!res.ok || data.status === 'error') {
+          container.innerHTML = `<div class="banner warn">⚠ ${esc(data.message || 'Failed to load analytics')}</div>`;
+          return;
+        }
+        if (data.empty || !data.years || !data.years.length) {
+          document.getElementById('an-period-label').textContent = 'No database uploaded';
+          container.innerHTML = `<div class="an-sec-card" style="text-align:center; color:var(--tx2); padding:40px;">Upload one or more <code>.mdb</code> files to view analytics.</div>`;
+          return;
+        }
+        anData = data;
+        populateAnYearSelects();
+        renderAnalyticsPage();
+      } catch (err) {
+        container.innerHTML = `<div class="banner warn">⚠ ${esc(err.message)}</div>`;
+      }
+    }
+
+    function populateAnYearSelects() {
+      const selA = document.getElementById('an-yr-a');
+      const selB = document.getElementById('an-yr-b');
+      if (!selA || !selB || !anData) return;
+      const yrs = anData.years;
+      selA.innerHTML = `<option value="">None</option>` + yrs.map(y => `<option value="${esc(y)}"${y === anData.yr_a ? ' selected' : ''}>${esc(y)}</option>`).join('');
+      selB.innerHTML = yrs.map(y => `<option value="${esc(y)}"${y === anData.yr_b ? ' selected' : ''}>${esc(y)}</option>`).join('');
+      document.getElementById('an-period-label').textContent = anData.period_label || '';
+    }
+
+    function renderAnalyticsPage() {
+      if (!anData || anData.empty) return;
+      const k = anData.kpis;
+      const a = k.a;
+      const b = k.b;
+      const d = k.diff;
+      const yrA = anData.yr_a || 'Prior';
+      const yrB = anData.yr_b || 'Current';
+
+      const paddyHtml = (k.paddy_rates && k.paddy_rates.length)
+        ? k.paddy_rates.map(p => {
+            const diffBadge = (p.rate_diff !== null && p.avg_rate_a > 0)
+              ? anFmtDelta(p.rate_diff, p.rate_pct, '/Qtl', false)
+              : `<span class="an-delta neu">${p.avg_rate_a > 0 ? 'Prior: Rs. ' + fmt(p.avg_rate_a, 0) : 'New this year'}</span>`;
+            return `
+              <div class="an-paddy-item">
+                <div class="an-paddy-name">${esc(p.variety)}</div>
+                <div class="an-paddy-rate">Rs. ${fmt(p.avg_rate_b, 2)}<span style="font-size:12px;font-weight:500;color:var(--tx3);"> /Qtl</span></div>
+                <div class="an-paddy-sub">${esc(yrB)}: ${fmt(p.qtl_b, 2)} Qtl${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(p.avg_rate_a, 2)}/Qtl` : ''}</div>
+                <div>${diffBadge}</div>
+              </div>`;
+          }).join('')
+        : `<div style="color:var(--tx3); font-size:13px;">No paddy purchases found in selected period.</div>`;
+
+      const html = `
+        <!-- Section 1: Headline KPIs -->
+        <div class="an-kpi-grid">
+          <div class="card gn">
+            <div class="card-lbl">Total Sales Revenue (${esc(yrB)})</div>
+            <div class="card-val">Rs. ${fmt(b.sales_amount, 0)}</div>
+            <div class="card-sub">${b.sales_count} bills${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.sales_amount, 0)}` : ''}</div>
+            <div>${anFmtDelta(d.sales_amount, d.sales_amount_pct, '', true)}</div>
+          </div>
+          <div class="card bl">
+            <div class="card-lbl">Total Sales Volume (${esc(yrB)})</div>
+            <div class="card-val">${fmt(b.sales_qtl, 2)} Qtl</div>
+            <div class="card-sub">${fmtN(b.sales_bags)} bags${anData.yr_a ? ` • ${esc(yrA)}: ${fmt(a.sales_qtl, 2)} Qtl` : ''}</div>
+            <div>${anFmtDelta(d.sales_qtl, d.sales_qtl_pct, ' Qtl', false)}</div>
+          </div>
+          <div class="card gd">
+            <div class="card-lbl">Total Purchase Spend (${esc(yrB)})</div>
+            <div class="card-val">Rs. ${fmt(b.purchases_amount, 0)}</div>
+            <div class="card-sub">${b.purchases_count} bills${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.purchases_amount, 0)}` : ''}</div>
+            <div>${anFmtDelta(d.purchases_amount, d.purchases_amount_pct, '', true)}</div>
+          </div>
+          <div class="card yl">
+            <div class="card-lbl">Total Purchase Volume (${esc(yrB)})</div>
+            <div class="card-val">${fmt(b.purchases_qtl, 2)} Qtl</div>
+            <div class="card-sub">${fmtN(b.purchases_bags)} bags${anData.yr_a ? ` • ${esc(yrA)}: ${fmt(a.purchases_qtl, 2)} Qtl` : ''}</div>
+            <div>${anFmtDelta(d.purchases_qtl, d.purchases_qtl_pct, ' Qtl', false)}</div>
+          </div>
+          <div class="card rd">
+            <div class="card-lbl">Outstanding Receivables (${esc(yrB)})</div>
+            <div class="card-val">Rs. ${fmt(b.sales_outstanding, 0)}</div>
+            <div class="card-sub">Sales balance due${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.sales_outstanding, 0)}` : ''}</div>
+          </div>
+          <div class="card rd">
+            <div class="card-lbl">Outstanding Payables (${esc(yrB)})</div>
+            <div class="card-val">Rs. ${fmt(b.purchases_outstanding, 0)}</div>
+            <div class="card-sub">Purchase balance due${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.purchases_outstanding, 0)}` : ''}</div>
+          </div>
+        </div>
+
+        <!-- Weighted Avg Purchase Rate by Paddy Variety -->
+        <div class="an-sec-card">
+          <div class="an-sec-hdr">
+            <h3 class="an-sec-title">🌾 Weighted Avg Purchase Rate by Paddy Variety</h3>
+            <span style="font-size:12px; color:var(--tx3);">Weighted by quintals (Total Amount ÷ Total Quintals)</span>
+          </div>
+          <div class="an-paddy-grid">${paddyHtml}</div>
+        </div>
+
+        <!-- Section 2: Variety-Wise Comparison -->
+        <div class="an-sec-card">
+          <div class="an-sec-hdr">
+            <h3 class="an-sec-title">📦 Variety-Wise Pricing &amp; Volume Comparison</h3>
+            <div class="ia-btn-group">
+              <button type="button" class="ia-btn ${anVarMode === 'purchases' ? 'active' : ''}" onclick="setAnVarMode('purchases')">Purchases</button>
+              <button type="button" class="ia-btn ${anVarMode === 'sales' ? 'active' : ''}" onclick="setAnVarMode('sales')">Sales</button>
+            </div>
+          </div>
+          <div class="tw" id="an-variety-table"></div>
+        </div>
+
+        <!-- Section 3: Top Parties & Brokers -->
+        <div class="an-sec-card">
+          <div class="an-sec-hdr">
+            <h3 class="an-sec-title">🏢 Top Parties &amp; Brokers</h3>
+            <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+              <div class="ia-btn-group">
+                <button type="button" class="ia-btn ${anRankGroup === 'vendors' ? 'active' : ''}" onclick="setAnRankGroup('vendors')">Vendors</button>
+                <button type="button" class="ia-btn ${anRankGroup === 'buyers' ? 'active' : ''}" onclick="setAnRankGroup('buyers')">Buyers</button>
+                <button type="button" class="ia-btn ${anRankGroup === 'brokers' ? 'active' : ''}" onclick="setAnRankGroup('brokers')">Brokers</button>
+              </div>
+              <div class="ia-btn-group">
+                <button type="button" class="ia-btn ${anRankYear === 'b' ? 'active' : ''}" onclick="setAnRankYear('b')">${esc(yrB)}</button>
+                ${anData.yr_a ? `<button type="button" class="ia-btn ${anRankYear === 'a' ? 'active' : ''}" onclick="setAnRankYear('a')">${esc(yrA)}</button>` : ''}
+              </div>
+              <input type="text" id="an-rank-search" class="an-sel" placeholder="Filter name…" oninput="renderAnRankings()" style="min-width:160px;" />
+            </div>
+          </div>
+          <div class="tw" id="an-rankings-table"></div>
+        </div>
+      `;
+
+      document.getElementById('an-main-content').innerHTML = html;
+      renderAnVarietyTable();
+      renderAnRankings();
+    }
+
+    function setAnVarMode(mode) {
+      anVarMode = mode;
+      renderAnalyticsPage();
+    }
+
+    function setAnRankGroup(grp) {
+      anRankGroup = grp;
+      renderAnalyticsPage();
+    }
+
+    function setAnRankYear(yrKey) {
+      anRankYear = yrKey;
+      renderAnalyticsPage();
+    }
+
+    function renderAnVarietyTable() {
+      const wrap = document.getElementById('an-variety-table');
+      if (!wrap || !anData) return;
+      const rows = (anData.varieties && anData.varieties[anVarMode]) || [];
+      const yrA = anData.yr_a || 'Prior';
+      const yrB = anData.yr_b || 'Current';
+      if (!rows.length) {
+        wrap.innerHTML = `<div class="empty">No ${anVarMode} variety records in this period.</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Variety</th>
+              ${anData.yr_a ? `<th class="num">${esc(yrA)} Qtl</th><th class="num">${esc(yrA)} Avg Rate</th><th class="num">${esc(yrA)} Amt</th>` : ''}
+              <th class="num">${esc(yrB)} Orders</th>
+              <th class="num">${esc(yrB)} Bags</th>
+              <th class="num">${esc(yrB)} Qtl</th>
+              <th class="num">${esc(yrB)} Avg Rate</th>
+              <th class="num">Min–Max Rate</th>
+              <th class="num">${esc(yrB)} Amt</th>
+              ${anData.yr_a ? `<th class="num">Rate Δ</th><th class="num">Vol Δ</th>` : ''}
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map(r => `
+              <tr>
+                <td style="font-weight:600;">${esc(r.variety)}</td>
+                ${anData.yr_a ? `
+                  <td class="num">${fmt(r.a.qtl, 2)}</td>
+                  <td class="num">Rs. ${fmt(r.a.avg_rate, 2)}</td>
+                  <td class="num">Rs. ${fmt(r.a.amount, 0)}</td>
+                ` : ''}
+                <td class="num">${r.b.orders}</td>
+                <td class="num">${fmtN(r.b.bags)}</td>
+                <td class="num">${fmt(r.b.qtl, 2)}</td>
+                <td class="num" style="font-weight:600;">Rs. ${fmt(r.b.avg_rate, 2)}</td>
+                <td class="num" style="color:var(--tx2); font-size:12px;">${r.b.min_rate > 0 ? `${fmt(r.b.min_rate, 0)}–${fmt(r.b.max_rate, 0)}` : '—'}</td>
+                <td class="num" style="font-weight:600;">Rs. ${fmt(r.b.amount, 0)}</td>
+                ${anData.yr_a ? `
+                  <td class="num">${r.rate_diff !== null ? anFmtDelta(r.rate_diff, r.rate_pct, '', false) : '—'}</td>
+                  <td class="num">${anFmtDelta(r.qtl_diff, r.qtl_pct, ' Qtl', false)}</td>
+                ` : ''}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    function renderAnRankings() {
+      const wrap = document.getElementById('an-rankings-table');
+      if (!wrap || !anData) return;
+      const search = (document.getElementById('an-rank-search')?.value || '').trim().toLowerCase();
+      const raw = (anData.rankings && anData.rankings[anRankGroup]) || [];
+      const list = raw
+        .map(item => ({ name: item.name, ...item[anRankYear] }))
+        .filter(item => item.orders > 0 && (!search || item.name.toLowerCase().includes(search)))
+        .sort((x, y) => y.amount - x.amount)
+        .slice(0, 50);
+
+      if (!list.length) {
+        wrap.innerHTML = `<div class="empty">No matching records.</div>`;
+        return;
+      }
+      wrap.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Name</th>
+              <th class="num">Orders</th>
+              <th class="num">Quintals</th>
+              <th class="num">Avg Rate</th>
+              <th class="num">Total Value</th>
+              <th class="num">Paid</th>
+              <th class="num">Pending</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map((it, idx) => `
+              <tr>
+                <td style="color:var(--tx3);">${idx + 1}</td>
+                <td style="font-weight:600;">${esc(it.name)}</td>
+                <td class="num">${it.orders}</td>
+                <td class="num">${fmt(it.qtl, 2)}</td>
+                <td class="num">Rs. ${fmt(it.avg_rate, 2)}</td>
+                <td class="num" style="font-weight:600;">Rs. ${fmt(it.amount, 0)}</td>
+                <td class="num" style="color:#1f7a3d;">Rs. ${fmt(it.paid, 0)}</td>
+                <td class="num" style="color:${it.balance > 0 ? '#b93829' : 'var(--tx3)'};">Rs. ${fmt(it.balance, 0)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    function quickAsk(q) {
+      const inp = document.getElementById('an-ask-input');
+      if (inp) inp.value = q;
+      runAnalyticsAsk();
+    }
+
+    async function runAnalyticsAsk() {
+      const inp = document.getElementById('an-ask-input');
+      const box = document.getElementById('an-ask-results');
+      const btn = document.getElementById('an-ask-btn');
+      const q = (inp?.value || '').trim();
+      if (!q) return;
+
+      btn.disabled = true;
+      btn.textContent = 'Searching…';
+      box.style.display = 'block';
+      box.innerHTML = `<div class="loading"><div class="spin"></div>Searching database…</div>`;
+
+      try {
+        const res = await fetch('/api/analytics/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q })
+        });
+        const data = await res.json();
+        if (!res.ok || data.status === 'error') {
+          box.innerHTML = `<div class="banner warn">⚠ ${esc(data.message || 'Search failed')}</div>`;
+          return;
+        }
+
+        const cardsHtml = (data.cards && data.cards.length)
+          ? `<div class="an-kpi-grid" style="margin-bottom:12px;">${data.cards.map(c => `
+              <div class="card">
+                <div class="card-lbl">${esc(c.label)}</div>
+                <div class="card-val" style="font-size:19px;">${esc(c.value)}</div>
+                <div class="card-sub">${esc(c.sub || '')}</div>
+              </div>`).join('')}</div>`
+          : '';
+
+        const tableHtml = (data.rows && data.rows.length)
+          ? `<div class="tw" style="max-height:340px; overflow:auto;"><table>
+              <thead><tr>${data.columns.map(col => `<th>${esc(col)}</th>`).join('')}</tr></thead>
+              <tbody>${data.rows.map(r => `<tr>${r.map(cell => `<td>${esc(typeof cell === 'number' ? fmtN(cell) : cell)}</td>`).join('')}</tr>`).join('')}</tbody>
+            </table></div>`
+          : '';
+
+        const suggHtml = (data.suggestions && data.suggestions.length)
+          ? `<div class="an-chips">${data.suggestions.map(s => `<span class="an-chip" onclick="quickAsk('${esc(s).replace(/'/g, "\'")}')">${esc(s)}</span>`).join('')}</div>`
+          : '';
+
+        box.innerHTML = `
+          <div class="an-interp">${esc(data.interpreted_as || '')}</div>
+          <div class="an-answer">${esc(data.answer || '')}</div>
+          ${cardsHtml}
+          ${tableHtml}
+          ${suggHtml}
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="banner warn">⚠ ${esc(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Ask';
+      }
+    }
+  </script>
+  {% endif %}
 
 </body>
 

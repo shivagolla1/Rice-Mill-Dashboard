@@ -74,6 +74,7 @@ import crypto_utils
 import auth
 import tenants
 import audit_engine
+import analytics_engine
 
 
 SUPER_ADMIN_PASSWORD = os.environ.get('SUPER_ADMIN_PASSWORD', 'SuperAdminPass2026!').strip()
@@ -93,7 +94,8 @@ def load_config():
         'INDUSTRY_ADDRESS': '',
         'APP_TITLE': '',
         'INDUSTRY_LOGO': 'static/logo.jpg',
-        'ENABLE_UPDATES': 'False'
+        'ENABLE_UPDATES': 'False',
+        'SHOW_ANALYTICS': 'True'
     }
     p = os.path.join(EXE_DIR,'config.txt')
     if not os.path.exists(p): return d
@@ -127,6 +129,16 @@ def save_config(mdb_path):
         f.writelines(lines)
 
 CFG = load_config()
+SHOW_ANALYTICS = os.environ.get('SHOW_ANALYTICS', CFG.get('SHOW_ANALYTICS', 'True')).strip().lower() in ('true', '1', 'yes')
+
+
+def is_analytics_enabled(tenant=None):
+    """Global and per-tenant kill switch for Analytics tab & Ask agent."""
+    if not SHOW_ANALYTICS:
+        return False
+    if tenant and 'show_analytics' in tenant:
+        return bool(tenant['show_analytics'])
+    return True
 
 # ── FIRST-RUN DETECTION ───────────────────────────────────────────────────────
 def is_first_run():
@@ -2273,8 +2285,9 @@ def api_super_admin_update_subscription():
     expiry_date = data.get('expiry_date')
     show_stocks = data.get('show_stocks')
     show_bi_reports = data.get('show_bi_reports')
+    show_analytics = data.get('show_analytics')
 
-    success, msg = tenants.update_tenant_status(license_key, status, expiry_date, show_stocks, show_bi_reports)
+    success, msg = tenants.update_tenant_status(license_key, status, expiry_date, show_stocks, show_bi_reports, show_analytics)
     if success:
         return jsonify({'status': 'ok', 'message': msg})
     return jsonify({'status': 'error', 'message': msg}), 400
@@ -2494,6 +2507,58 @@ def api_audit_trail():
         'count': len(audit_logs)
     })
 
+
+# ── ANALYTICS & ZERO-COST SMART QUERY AGENT (ADMIN ONLY) ─────────────────────
+def _prepare_tenant_analytics():
+    tenant_id = get_current_tenant_id()
+    tenant = tenants.get_tenant_by_id(tenant_id)
+    if not is_analytics_enabled(tenant):
+        return None, None, (jsonify({'status': 'error', 'message': 'Analytics module is turned off.'}), 403)
+    mdb_paths = _get_tenant_mdb_paths(tenant_id)
+    if not mdb_paths:
+        return tenant_id, None, None
+    tenant_dir = tenants.get_tenant_dir(tenant_id)
+    db_path = analytics_engine.ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, get_cached_table)
+    return tenant_id, db_path, None
+
+
+@app.route('/api/analytics/overview', methods=['GET'])
+@auth.login_required(role='admin')
+def api_analytics_overview():
+    try:
+        _, db_path, err_resp = _prepare_tenant_analytics()
+        if err_resp is not None:
+            return err_resp
+        if not db_path:
+            return jsonify({'status': 'ok', 'empty': True, 'years': []})
+        yr_a = request.args.get('yr_a', '').strip() or None
+        yr_b = request.args.get('yr_b', '').strip() or None
+        period_mode = request.args.get('period_mode', 'ytd').strip().lower()
+        if period_mode not in ('ytd', 'full'):
+            period_mode = 'ytd'
+        data = analytics_engine.get_analytics_overview(db_path, yr_a=yr_a, yr_b=yr_b, period_mode=period_mode)
+        data['status'] = 'ok'
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'Analytics error: {str(e)}'}), 500
+
+
+@app.route('/api/analytics/ask', methods=['POST'])
+@auth.login_required(role='admin')
+def api_analytics_ask():
+    try:
+        _, db_path, err_resp = _prepare_tenant_analytics()
+        if err_resp is not None:
+            return err_resp
+        if not db_path:
+            return jsonify({'status': 'error', 'message': 'No database files uploaded yet.'}), 404
+        body = request.get_json(silent=True) or {}
+        question = (body.get('question') or '').strip()
+        result = analytics_engine.ask_analytics(db_path, question)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': f'Query error: {str(e)}'}), 500
+
 # ── MILL STAFF MANAGEMENT ENDPOINTS (ADMIN ONLY) ─────────────────────────────
 @app.route('/api/mill-staff', methods=['GET'])
 @auth.login_required(role='admin')
@@ -2639,6 +2704,7 @@ def index():
     name = (tenant.get('company_name') if tenant and tenant.get('company_name') else None) or session.get('company_name') or CFG.get('INDUSTRY_NAME', 'Rice Mill')
     show_stocks = tenant.get('show_stocks', False) if tenant else SHOW_STOCKS
     show_bi_reports = tenant.get('show_bi_reports', False) if tenant else SHOW_BI_REPORTS
+    show_analytics = is_analytics_enabled(tenant)
 
     import socket
     try:
@@ -2657,6 +2723,7 @@ def index():
         network_url=network_url,
         show_bi_reports=show_bi_reports,
         show_stocks=show_stocks,
+        show_analytics=show_analytics,
         user=user
     )
 
