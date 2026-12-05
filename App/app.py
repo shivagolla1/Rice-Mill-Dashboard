@@ -2531,12 +2531,12 @@ def api_analytics_overview():
             return err_resp
         if not db_path:
             return jsonify({'status': 'ok', 'empty': True, 'years': []})
-        yr_a = request.args.get('yr_a', '').strip() or None
-        yr_b = request.args.get('yr_b', '').strip() or None
-        period_mode = request.args.get('period_mode', 'ytd').strip().lower()
-        if period_mode not in ('ytd', 'full'):
-            period_mode = 'ytd'
-        data = analytics_engine.get_analytics_overview(db_path, yr_a=yr_a, yr_b=yr_b, period_mode=period_mode)
+        date_from = request.args.get('from', '').strip() or None
+        date_to = request.args.get('to', '').strip() or None
+        preset = request.args.get('preset', 'season').strip().lower()
+        if preset not in ('season', 'prev_season', 'all', 'custom'):
+            preset = 'season'
+        data = analytics_engine.get_analytics_overview(db_path, date_from=date_from, date_to=date_to, preset=preset)
         data['status'] = 'ok'
         return jsonify(data)
     except Exception as e:

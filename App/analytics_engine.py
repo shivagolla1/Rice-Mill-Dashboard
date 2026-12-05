@@ -431,101 +431,92 @@ def _year_start_int(fy):
     return int(m.group(1)) if m else 0
 
 
-def get_analytics_overview(db_path, yr_a=None, yr_b=None, period_mode='ytd'):
-    """Compute YoY KPIs, paddy avg rates, variety comparisons, and top parties/brokers."""
+def get_analytics_overview(db_path, date_from=None, date_to=None, preset='season'):
+    """Compute current-period KPIs, paddy avg rates, variety breakdown, and top parties/brokers
+    across all uploaded .mdb files combined (handles seasons spanning multiple .mdb files)."""
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         cur = conn.cursor()
         cur.execute("SELECT DISTINCT fiscal_year FROM orders WHERE fiscal_year != '' ORDER BY fiscal_year ASC")
         years = [r[0] for r in cur.fetchall()]
-        if not years:
+        cur.execute("SELECT MIN(loaded_date), MAX(loaded_date) FROM orders WHERE loaded_date != ''")
+        row_bounds = cur.fetchone()
+        min_dt_str = (row_bounds[0] or '') if row_bounds else ''
+        max_dt_str = (row_bounds[1] or '') if row_bounds else ''
+
+        if not years and not max_dt_str:
             return {'years': [], 'empty': True}
 
-        if not yr_b or yr_b not in years:
-            yr_b = years[-1]
-        if not yr_a or yr_a not in years:
-            idx = years.index(yr_b)
-            yr_a = years[idx - 1] if idx > 0 else None
+        latest_dt = _to_date(max_dt_str) or dobj.today()
+        season_start_yr = latest_dt.year if latest_dt.month >= 10 else latest_dt.year - 1
 
-        # Compute date cutoffs for Full Year vs Same Period To-Date
-        cur.execute("SELECT MIN(loaded_date), MAX(loaded_date) FROM orders WHERE fiscal_year=? AND loaded_date!=''", (yr_b,))
-        row_b = cur.fetchone()
-        b_min, b_max = (row_b[0] or ''), (row_b[1] or '')
+        if preset == 'all':
+            eff_from = ''
+            eff_to = ''
+            period_label = f"All Data ({min_dt_str or 'Start'} to {max_dt_str or 'Latest'})"
+        elif preset == 'prev_season':
+            eff_from = f"{season_start_yr - 1}-10-01"
+            eff_to = f"{season_start_yr}-09-30"
+            period_label = f"Prior Season ({eff_from} to {eff_to})"
+        elif preset == 'custom' or date_from or date_to:
+            eff_from = (date_from or '').strip()
+            eff_to = (date_to or '').strip()
+            preset = 'custom'
+            period_label = f"{eff_from or min_dt_str or 'Start'} to {eff_to or max_dt_str or 'Latest'}"
+        else:
+            preset = 'season'
+            eff_from = f"{season_start_yr}-10-01"
+            eff_to = max_dt_str or latest_dt.strftime('%Y-%m-%d')
+            period_label = f"Current Season ({eff_from} to {eff_to})"
 
-        a_min, a_max = '', ''
-        if yr_a:
-            cur.execute("SELECT MIN(loaded_date), MAX(loaded_date) FROM orders WHERE fiscal_year=? AND loaded_date!=''", (yr_a,))
-            row_a = cur.fetchone()
-            a_min, a_max = (row_a[0] or ''), (row_a[1] or '')
+        clauses = []
+        params = []
+        if eff_from:
+            clauses.append("loaded_date >= ?")
+            params.append(eff_from)
+        if eff_to:
+            clauses.append("loaded_date <= ?")
+            params.append(eff_to)
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        and_sql = ("AND " + " AND ".join(clauses)) if clauses else ""
 
-        cutoff_a = ''
-        cutoff_b = ''
-        period_label = 'Full Fiscal Year'
-        if period_mode == 'ytd' and yr_a and b_max:
-            delta = _year_start_int(yr_a) - _year_start_int(yr_b)
-            if delta != 0:
-                cutoff_b = b_max
-                cutoff_a = _shift_year(b_max, delta)
-                a_start_lbl = a_min or _fiscal_start_date(yr_a)
-                b_start_lbl = b_min or _fiscal_start_date(yr_b)
-                period_label = f"Same Period: {a_start_lbl} to {cutoff_a} vs {b_start_lbl} to {cutoff_b}"
+        # Section 1: Headline KPIs
+        cur.execute(f"""
+            SELECT mode,
+                   COUNT(*) as cnt,
+                   COALESCE(SUM(bags), 0) as bags,
+                   COALESCE(SUM(qtl), 0) as qtl,
+                   COALESCE(SUM(amount), 0) as amt,
+                   COALESCE(SUM(balance), 0) as bal
+            FROM orders
+            {where_sql}
+            GROUP BY mode
+        """, params)
 
-        def _date_clause(fy, cutoff):
-            if cutoff:
-                return "fiscal_year = ? AND (loaded_date = '' OR loaded_date <= ?)", (fy, cutoff)
-            return "fiscal_year = ?", (fy,)
+        kpis = {
+            'sales_amount': 0.0, 'sales_qtl': 0.0, 'sales_bags': 0.0, 'sales_count': 0,
+            'sales_outstanding': 0.0,
+            'purchases_amount': 0.0, 'purchases_qtl': 0.0, 'purchases_bags': 0.0, 'purchases_count': 0,
+            'purchases_outstanding': 0.0,
+        }
+        for r in cur.fetchall():
+            m = r['mode']
+            if m == 'sales':
+                kpis['sales_amount'] = round(r['amt'], 2)
+                kpis['sales_qtl'] = round(r['qtl'], 2)
+                kpis['sales_bags'] = round(r['bags'], 2)
+                kpis['sales_count'] = int(r['cnt'])
+                kpis['sales_outstanding'] = round(r['bal'], 2)
+            elif m == 'purchases':
+                kpis['purchases_amount'] = round(r['amt'], 2)
+                kpis['purchases_qtl'] = round(r['qtl'], 2)
+                kpis['purchases_bags'] = round(r['bags'], 2)
+                kpis['purchases_count'] = int(r['cnt'])
+                kpis['purchases_outstanding'] = round(r['bal'], 2)
 
-        def _fetch_totals(fy, cutoff):
-            if not fy:
-                return {
-                    'sales_amount': 0.0, 'sales_qtl': 0.0, 'sales_bags': 0.0, 'sales_count': 0,
-                    'sales_outstanding': 0.0,
-                    'purchases_amount': 0.0, 'purchases_qtl': 0.0, 'purchases_bags': 0.0, 'purchases_count': 0,
-                    'purchases_outstanding': 0.0,
-                }
-            where_sql, params = _date_clause(fy, cutoff)
-            cur.execute(f"""
-                SELECT mode,
-                       COUNT(*) as cnt,
-                       COALESCE(SUM(bags), 0) as bags,
-                       COALESCE(SUM(qtl), 0) as qtl,
-                       COALESCE(SUM(amount), 0) as amt,
-                       COALESCE(SUM(balance), 0) as bal
-                FROM orders
-                WHERE {where_sql}
-                GROUP BY mode
-            """, params)
-            out = {
-                'sales_amount': 0.0, 'sales_qtl': 0.0, 'sales_bags': 0.0, 'sales_count': 0,
-                'sales_outstanding': 0.0,
-                'purchases_amount': 0.0, 'purchases_qtl': 0.0, 'purchases_bags': 0.0, 'purchases_count': 0,
-                'purchases_outstanding': 0.0,
-            }
-            for r in cur.fetchall():
-                m = r['mode']
-                if m == 'sales':
-                    out['sales_amount'] = round(r['amt'], 2)
-                    out['sales_qtl'] = round(r['qtl'], 2)
-                    out['sales_bags'] = round(r['bags'], 2)
-                    out['sales_count'] = int(r['cnt'])
-                    out['sales_outstanding'] = round(r['bal'], 2)
-                elif m == 'purchases':
-                    out['purchases_amount'] = round(r['amt'], 2)
-                    out['purchases_qtl'] = round(r['qtl'], 2)
-                    out['purchases_bags'] = round(r['bags'], 2)
-                    out['purchases_count'] = int(r['cnt'])
-                    out['purchases_outstanding'] = round(r['bal'], 2)
-            return out
-
-        tot_a = _fetch_totals(yr_a, cutoff_a)
-        tot_b = _fetch_totals(yr_b, cutoff_b)
-
-        # Variety breakdown helper
-        def _fetch_varieties(fy, cutoff, mode):
-            if not fy:
-                return {}
-            where_sql, params = _date_clause(fy, cutoff)
+        # Section 2: Variety-Wise Breakdown
+        def _fetch_varieties(mode):
             cur.execute(f"""
                 SELECT variety,
                        COUNT(DISTINCT fiscal_year || ':' || io_id) as orders_cnt,
@@ -535,140 +526,91 @@ def get_analytics_overview(db_path, yr_a=None, yr_b=None, period_mode='ytd'):
                        MIN(CASE WHEN rate > 0 THEN rate ELSE NULL END) as min_rate,
                        MAX(CASE WHEN rate > 0 THEN rate ELSE NULL END) as max_rate
                 FROM order_items
-                WHERE {where_sql} AND mode = ?
+                WHERE mode = ? {and_sql}
                 GROUP BY variety
-            """, (*params, mode))
-            res = {}
+                ORDER BY amt DESC
+            """, (mode, *params))
+            rows = []
             for r in cur.fetchall():
                 q = round(r['qtl'], 2)
                 a = round(r['amt'], 2)
-                avg_r = round(a / q, 2) if q > 0 else 0.0
-                res[r['variety']] = {
+                rows.append({
+                    'variety': r['variety'],
                     'orders': int(r['orders_cnt']),
                     'bags': round(r['bags'], 2),
                     'qtl': q,
                     'amount': a,
-                    'avg_rate': avg_r,
+                    'avg_rate': round(a / q, 2) if q > 0 else 0.0,
                     'min_rate': round(r['min_rate'], 2) if r['min_rate'] is not None else 0.0,
                     'max_rate': round(r['max_rate'], 2) if r['max_rate'] is not None else 0.0,
-                }
-            return res
-
-        def _build_variety_comparison(mode):
-            va = _fetch_varieties(yr_a, cutoff_a, mode)
-            vb = _fetch_varieties(yr_b, cutoff_b, mode)
-            all_vars = sorted(set(va.keys()) | set(vb.keys()))
-            rows = []
-            for v in all_vars:
-                a = va.get(v, {'orders': 0, 'bags': 0.0, 'qtl': 0.0, 'amount': 0.0, 'avg_rate': 0.0, 'min_rate': 0.0, 'max_rate': 0.0})
-                b = vb.get(v, {'orders': 0, 'bags': 0.0, 'qtl': 0.0, 'amount': 0.0, 'avg_rate': 0.0, 'min_rate': 0.0, 'max_rate': 0.0})
-                rows.append({
-                    'variety': v,
-                    'a': a,
-                    'b': b,
-                    'qtl_diff': round(b['qtl'] - a['qtl'], 2),
-                    'qtl_pct': _pct_change(a['qtl'], b['qtl']),
-                    'rate_diff': round(b['avg_rate'] - a['avg_rate'], 2) if (a['avg_rate'] > 0 and b['avg_rate'] > 0) else None,
-                    'rate_pct': _pct_change(a['avg_rate'], b['avg_rate']) if (a['avg_rate'] > 0 and b['avg_rate'] > 0) else None,
-                    'amt_diff': round(b['amount'] - a['amount'], 2),
-                    'amt_pct': _pct_change(a['amount'], b['amount']),
                 })
-            rows.sort(key=lambda x: max(x['b']['amount'], x['a']['amount']), reverse=True)
             return rows
 
-        pur_cmp = _build_variety_comparison('purchases')
-        sales_cmp = _build_variety_comparison('sales')
+        pur_vars = _fetch_varieties('purchases')
+        sales_vars = _fetch_varieties('sales')
 
-        # Paddy weighted avg purchase rates for Section 1
-        paddy_rates = [
+        kpis['paddy_rates'] = [
             {
                 'variety': r['variety'],
-                'avg_rate_a': r['a']['avg_rate'],
-                'avg_rate_b': r['b']['avg_rate'],
-                'qtl_a': r['a']['qtl'],
-                'qtl_b': r['b']['qtl'],
-                'rate_diff': r['rate_diff'],
-                'rate_pct': r['rate_pct'],
+                'orders': r['orders'],
+                'bags': r['bags'],
+                'qtl': r['qtl'],
+                'avg_rate': r['avg_rate'],
+                'min_rate': r['min_rate'],
+                'max_rate': r['max_rate'],
+                'amount': r['amount'],
             }
-            for r in pur_cmp
+            for r in pur_vars
             if 'paddy' in r['variety'].lower()
         ]
 
-        # Top Parties & Brokers helper (returns yr_a + yr_b stats for instant switching)
-        def _fetch_entity_rankings(group_col, mode_filter=None):
-            def _query_yr(fy, cutoff):
-                if not fy:
-                    return {}
-                where_sql, params = _date_clause(fy, cutoff)
-                mode_sql = " AND mode = ?" if mode_filter else ""
-                q_params = (*params, mode_filter) if mode_filter else params
-                cur.execute(f"""
-                    SELECT {group_col} as name,
-                           COUNT(*) as orders,
-                           COALESCE(SUM(qtl), 0) as qtl,
-                           COALESCE(SUM(amount), 0) as amount,
-                           COALESCE(SUM(paid), 0) as paid,
-                           COALESCE(SUM(balance), 0) as balance
-                    FROM orders
-                    WHERE {where_sql}{mode_sql} AND {group_col} != '—' AND {group_col} != ''
-                    GROUP BY {group_col}
-                """, q_params)
-                return {
-                    r['name']: {
-                        'orders': int(r['orders']),
-                        'qtl': round(r['qtl'], 2),
-                        'amount': round(r['amount'], 2),
-                        'paid': round(r['paid'], 2),
-                        'balance': round(r['balance'], 2),
-                        'avg_rate': round(r['amount'] / r['qtl'], 2) if r['qtl'] > 0 else 0.0,
-                    }
-                    for r in cur.fetchall()
+        # Section 3: Top Parties & Brokers
+        def _fetch_rankings(group_col, mode_filter=None):
+            mode_sql = " AND mode = ?" if mode_filter else ""
+            q_params = (*params, mode_filter) if mode_filter else params
+            cur.execute(f"""
+                SELECT {group_col} as name,
+                       COUNT(*) as orders,
+                       COALESCE(SUM(qtl), 0) as qtl,
+                       COALESCE(SUM(amount), 0) as amount,
+                       COALESCE(SUM(paid), 0) as paid,
+                       COALESCE(SUM(balance), 0) as balance
+                FROM orders
+                WHERE {group_col} != '—' AND {group_col} != '' {and_sql}{mode_sql}
+                GROUP BY {group_col}
+                ORDER BY amount DESC
+            """, q_params)
+            return [
+                {
+                    'name': r['name'],
+                    'orders': int(r['orders']),
+                    'qtl': round(r['qtl'], 2),
+                    'amount': round(r['amount'], 2),
+                    'paid': round(r['paid'], 2),
+                    'balance': round(r['balance'], 2),
+                    'avg_rate': round(r['amount'] / r['qtl'], 2) if r['qtl'] > 0 else 0.0,
                 }
-
-            ea = _query_yr(yr_a, cutoff_a)
-            eb = _query_yr(yr_b, cutoff_b)
-            names = set(ea.keys()) | set(eb.keys())
-            empty_node = {'orders': 0, 'qtl': 0.0, 'amount': 0.0, 'paid': 0.0, 'balance': 0.0, 'avg_rate': 0.0}
-            out = []
-            for n in names:
-                a = ea.get(n, empty_node)
-                b = eb.get(n, empty_node)
-                out.append({'name': n, 'a': a, 'b': b})
-            out.sort(key=lambda x: x['b']['amount'] or x['a']['amount'], reverse=True)
-            return out
+                for r in cur.fetchall()
+            ]
 
         return {
             'empty': False,
             'years': years,
-            'yr_a': yr_a,
-            'yr_b': yr_b,
-            'period_mode': period_mode,
+            'preset': preset,
+            'date_from': eff_from,
+            'date_to': eff_to,
+            'min_date': min_dt_str,
+            'max_date': max_dt_str,
             'period_label': period_label,
-            'kpis': {
-                'a': tot_a,
-                'b': tot_b,
-                'diff': {
-                    'sales_amount': round(tot_b['sales_amount'] - tot_a['sales_amount'], 2),
-                    'sales_amount_pct': _pct_change(tot_a['sales_amount'], tot_b['sales_amount']),
-                    'sales_qtl': round(tot_b['sales_qtl'] - tot_a['sales_qtl'], 2),
-                    'sales_qtl_pct': _pct_change(tot_a['sales_qtl'], tot_b['sales_qtl']),
-                    'sales_bags': round(tot_b['sales_bags'] - tot_a['sales_bags'], 2),
-                    'purchases_amount': round(tot_b['purchases_amount'] - tot_a['purchases_amount'], 2),
-                    'purchases_amount_pct': _pct_change(tot_a['purchases_amount'], tot_b['purchases_amount']),
-                    'purchases_qtl': round(tot_b['purchases_qtl'] - tot_a['purchases_qtl'], 2),
-                    'purchases_qtl_pct': _pct_change(tot_a['purchases_qtl'], tot_b['purchases_qtl']),
-                    'purchases_bags': round(tot_b['purchases_bags'] - tot_a['purchases_bags'], 2),
-                },
-                'paddy_rates': paddy_rates,
-            },
+            'kpis': kpis,
             'varieties': {
-                'purchases': pur_cmp,
-                'sales': sales_cmp,
+                'purchases': pur_vars,
+                'sales': sales_vars,
             },
             'rankings': {
-                'vendors': _fetch_entity_rankings('party', 'purchases'),
-                'buyers': _fetch_entity_rankings('party', 'sales'),
-                'brokers': _fetch_entity_rankings('broker', None),
+                'vendors': _fetch_rankings('party', 'purchases'),
+                'buyers': _fetch_rankings('party', 'sales'),
+                'brokers': _fetch_rankings('broker', None),
             }
         }
     finally:
@@ -689,7 +631,7 @@ _STOP_WORDS = {
     'in', 'on', 'of', 'by', 'at', 'is', 'was', 'were', 'are', 'how', 'much', 'many',
     'all', 'total', 'avg', 'average', 'rate', 'price', 'pricing', 'paid', 'pay',
     'payment', 'payments', 'prior', 'before', 'last', 'this', 'current', 'year',
-    'years', 'month', 'months', 'compare', 'vs', 'versus', 'with', 'and', 'or',
+    'years', 'season', 'seasons', 'month', 'months', 'compare', 'vs', 'versus', 'with', 'and', 'or',
     'between', 'pending', 'balance', 'due', 'dues', 'unpaid', 'owe', 'owes',
     'outstanding', 'top', 'highest', 'lowest', 'min', 'max', 'purchased', 'purchase',
     'purchases', 'bought', 'buy', 'sold', 'sale', 'sales', 'sell', 'vendor',
@@ -855,15 +797,17 @@ def _extract_time_filter(question, available_years):
             'label': d1.strftime('%b %Y')
         }
 
-    # 4. Relative words (skip single-year lock if comparing "this year vs last year")
-    has_last_yr = bool(re.search(r'\b(last\s+year|prior\s+year|previous\s+year)\b', q))
-    has_this_yr = bool(re.search(r'\b(this\s+year|current\s+year)\b', q))
+    # 4. Relative words (current season starts Oct 1 across all uploaded files)
+    has_last_yr = bool(re.search(r'\b(last\s+year|prior\s+year|previous\s+year|last\s+season|prior\s+season)\b', q))
+    has_this_yr = bool(re.search(r'\b(this\s+year|current\s+year|this\s+season|current\s+season)\b', q))
     if has_last_yr and has_this_yr:
         return {'fiscal_year': None, 'date_from': None, 'date_to': None, 'label': f"FY {prev_fy} vs FY {latest_fy}" if prev_fy and latest_fy else 'All Years'}
     if has_last_yr and prev_fy:
         return {'fiscal_year': prev_fy, 'date_from': None, 'date_to': None, 'label': f"FY {prev_fy}"}
-    if has_this_yr and latest_fy:
-        return {'fiscal_year': latest_fy, 'date_from': None, 'date_to': None, 'label': f"FY {latest_fy}"}
+    if has_this_yr:
+        season_start_yr = today.year if today.month >= 10 else today.year - 1
+        d1_str = f"{season_start_yr}-10-01"
+        return {'fiscal_year': None, 'date_from': d1_str, 'date_to': None, 'label': f"Current Season ({d1_str} onwards)"}
     if re.search(r'\bthis\s+month\b', q):
         d1 = dobj(today.year, today.month, 1)
         return {'fiscal_year': None, 'date_from': d1.strftime('%Y-%m-%d'), 'date_to': today.strftime('%Y-%m-%d'), 'label': d1.strftime('%b %Y')}

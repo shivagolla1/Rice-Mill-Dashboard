@@ -3353,7 +3353,7 @@
       <div class="ph ph-sticky">
         <div class="screen-header-title">
           <div class="pt">Analytics &amp; Smart Search</div>
-          <div class="ps">Year-over-Year Comparison, Paddy Avg Pricing &amp; Instant Data Lookup</div>
+          <div class="ps">Current Season Performance, Paddy Avg Pricing &amp; Instant Data Lookup</div>
         </div>
       </div>
 
@@ -3381,22 +3381,22 @@
           <div id="an-ask-results" class="an-ask-res" style="display:none;"></div>
         </div>
 
-        <!-- YoY Period & Year Controls -->
+        <!-- Season / Date Window Controls -->
         <div class="an-toolbar">
           <div class="fg">
-            <span class="fl">Prior Year</span>
-            <select id="an-yr-a" class="an-sel" onchange="loadAnalyticsOverview()"></select>
-          </div>
-          <div style="font-weight:700; color:var(--tx3); padding-top:14px;">vs</div>
-          <div class="fg">
-            <span class="fl">Current Year</span>
-            <select id="an-yr-b" class="an-sel" onchange="loadAnalyticsOverview()"></select>
+            <span class="fl">From Date</span>
+            <input type="date" id="an-from" class="an-sel" onchange="onAnCustomDate()" />
           </div>
           <div class="fg">
-            <span class="fl">Comparison Window</span>
+            <span class="fl">To Date</span>
+            <input type="date" id="an-to" class="an-sel" onchange="onAnCustomDate()" />
+          </div>
+          <div class="fg">
+            <span class="fl">Quick Range</span>
             <div class="ia-btn-group">
-              <button type="button" class="ia-btn active" id="an-pm-ytd" onclick="setAnPeriodMode('ytd')">Same Period To-Date</button>
-              <button type="button" class="ia-btn" id="an-pm-full" onclick="setAnPeriodMode('full')">Full Year</button>
+              <button type="button" class="ia-btn active" id="an-pre-season" onclick="setAnPreset('season')">Current Season (Oct 1–Now)</button>
+              <button type="button" class="ia-btn" id="an-pre-prev" onclick="setAnPreset('prev_season')">Prior Season</button>
+              <button type="button" class="ia-btn" id="an-pre-all" onclick="setAnPreset('all')">All Data</button>
             </div>
           </div>
           <div class="an-period-lbl" id="an-period-label">Loading…</div>
@@ -6276,34 +6276,35 @@
   {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
   <script>
     let anData = null;
-    let anPeriodMode = 'ytd';
+    let anPreset = 'season';
     let anVarMode = 'purchases';
     let anRankGroup = 'vendors';
-    let anRankYear = 'b';
 
-    function setAnPeriodMode(mode) {
-      anPeriodMode = mode;
-      document.getElementById('an-pm-ytd').classList.toggle('active', mode === 'ytd');
-      document.getElementById('an-pm-full').classList.toggle('active', mode === 'full');
-      loadAnalyticsOverview();
+    function setAnPreset(preset) {
+      anPreset = preset;
+      ['season', 'prev_season', 'all'].forEach(p => {
+        const id = p === 'season' ? 'an-pre-season' : (p === 'prev_season' ? 'an-pre-prev' : 'an-pre-all');
+        document.getElementById(id)?.classList.toggle('active', preset === p);
+      });
+      loadAnalyticsOverview(true);
     }
 
-    function anFmtDelta(diff, pct, suffix = '', isCurrency = false) {
-      if (diff === null || diff === undefined) return '<span class="an-delta neu">—</span>';
-      if (!anData || !anData.yr_a) return '<span class="an-delta neu">Single year loaded</span>';
-      const cls = diff > 0 ? 'up' : (diff < 0 ? 'dn' : 'neu');
-      const sign = diff > 0 ? '+' : '';
-      const diffTxt = isCurrency ? `${sign}Rs. ${fmt(diff, 0)}` : `${sign}${fmt(diff, suffix ? 2 : 0)}${suffix}`;
-      const pctTxt = (pct !== null && pct !== undefined) ? ` (${pct > 0 ? '+' : ''}${pct}%)` : '';
-      return `<span class="an-delta ${cls}">${diffTxt}${pctTxt}</span>`;
+    function onAnCustomDate() {
+      anPreset = 'custom';
+      ['an-pre-season', 'an-pre-prev', 'an-pre-all'].forEach(id => {
+        document.getElementById(id)?.classList.remove('active');
+      });
+      loadAnalyticsOverview(false);
     }
 
-    async function loadAnalyticsOverview() {
-      const yrA = document.getElementById('an-yr-a')?.value || '';
-      const yrB = document.getElementById('an-yr-b')?.value || '';
-      const params = new URLSearchParams({ period_mode: anPeriodMode });
-      if (yrA) params.set('yr_a', yrA);
-      if (yrB) params.set('yr_b', yrB);
+    async function loadAnalyticsOverview(usePresetDates = true) {
+      const params = new URLSearchParams({ preset: anPreset });
+      if (!usePresetDates || anPreset === 'custom') {
+        const f = document.getElementById('an-from')?.value || '';
+        const t = document.getElementById('an-to')?.value || '';
+        if (f) params.set('from', f);
+        if (t) params.set('to', t);
+      }
 
       const container = document.getElementById('an-main-content');
       container.innerHTML = `<div class="loading"><div class="spin"></div>Loading analytics…</div>`;
@@ -6315,89 +6316,69 @@
           container.innerHTML = `<div class="banner warn">⚠ ${esc(data.message || 'Failed to load analytics')}</div>`;
           return;
         }
-        if (data.empty || !data.years || !data.years.length) {
+        if (data.empty) {
           document.getElementById('an-period-label').textContent = 'No database uploaded';
           container.innerHTML = `<div class="an-sec-card" style="text-align:center; color:var(--tx2); padding:40px;">Upload one or more <code>.mdb</code> files to view analytics.</div>`;
           return;
         }
         anData = data;
-        populateAnYearSelects();
+        const fromEl = document.getElementById('an-from');
+        const toEl = document.getElementById('an-to');
+        if (fromEl && data.date_from !== undefined) fromEl.value = data.date_from || '';
+        if (toEl && data.date_to !== undefined) toEl.value = data.date_to || '';
+        document.getElementById('an-period-label').textContent = data.period_label || '';
         renderAnalyticsPage();
       } catch (err) {
         container.innerHTML = `<div class="banner warn">⚠ ${esc(err.message)}</div>`;
       }
     }
 
-    function populateAnYearSelects() {
-      const selA = document.getElementById('an-yr-a');
-      const selB = document.getElementById('an-yr-b');
-      if (!selA || !selB || !anData) return;
-      const yrs = anData.years;
-      selA.innerHTML = `<option value="">None</option>` + yrs.map(y => `<option value="${esc(y)}"${y === anData.yr_a ? ' selected' : ''}>${esc(y)}</option>`).join('');
-      selB.innerHTML = yrs.map(y => `<option value="${esc(y)}"${y === anData.yr_b ? ' selected' : ''}>${esc(y)}</option>`).join('');
-      document.getElementById('an-period-label').textContent = anData.period_label || '';
-    }
-
     function renderAnalyticsPage() {
       if (!anData || anData.empty) return;
       const k = anData.kpis;
-      const a = k.a;
-      const b = k.b;
-      const d = k.diff;
-      const yrA = anData.yr_a || 'Prior';
-      const yrB = anData.yr_b || 'Current';
 
       const paddyHtml = (k.paddy_rates && k.paddy_rates.length)
-        ? k.paddy_rates.map(p => {
-            const diffBadge = (p.rate_diff !== null && p.avg_rate_a > 0)
-              ? anFmtDelta(p.rate_diff, p.rate_pct, '/Qtl', false)
-              : `<span class="an-delta neu">${p.avg_rate_a > 0 ? 'Prior: Rs. ' + fmt(p.avg_rate_a, 0) : 'New this year'}</span>`;
-            return `
-              <div class="an-paddy-item">
-                <div class="an-paddy-name">${esc(p.variety)}</div>
-                <div class="an-paddy-rate">Rs. ${fmt(p.avg_rate_b, 2)}<span style="font-size:12px;font-weight:500;color:var(--tx3);"> /Qtl</span></div>
-                <div class="an-paddy-sub">${esc(yrB)}: ${fmt(p.qtl_b, 2)} Qtl${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(p.avg_rate_a, 2)}/Qtl` : ''}</div>
-                <div>${diffBadge}</div>
-              </div>`;
-          }).join('')
+        ? k.paddy_rates.map(p => `
+            <div class="an-paddy-item">
+              <div class="an-paddy-name">${esc(p.variety)}</div>
+              <div class="an-paddy-rate">Rs. ${fmt(p.avg_rate, 2)}<span style="font-size:12px;font-weight:500;color:var(--tx3);"> /Qtl</span></div>
+              <div class="an-paddy-sub">${fmt(p.qtl, 2)} Qtl (${fmtN(p.bags)} bags) • ${p.orders} bills</div>
+              <div class="an-paddy-sub">Range: ${p.min_rate > 0 ? `Rs. ${fmt(p.min_rate, 0)}–${fmt(p.max_rate, 0)}` : '—'} • Total: Rs. ${fmt(p.amount, 0)}</div>
+            </div>`).join('')
         : `<div style="color:var(--tx3); font-size:13px;">No paddy purchases found in selected period.</div>`;
 
       const html = `
-        <!-- Section 1: Headline KPIs -->
+        <!-- Section 1: Current Season / Period Headline KPIs -->
         <div class="an-kpi-grid">
           <div class="card gn">
-            <div class="card-lbl">Total Sales Revenue (${esc(yrB)})</div>
-            <div class="card-val">Rs. ${fmt(b.sales_amount, 0)}</div>
-            <div class="card-sub">${b.sales_count} bills${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.sales_amount, 0)}` : ''}</div>
-            <div>${anFmtDelta(d.sales_amount, d.sales_amount_pct, '', true)}</div>
+            <div class="card-lbl">Total Sales Revenue</div>
+            <div class="card-val">Rs. ${fmt(k.sales_amount, 0)}</div>
+            <div class="card-sub">${k.sales_count} bills</div>
           </div>
           <div class="card bl">
-            <div class="card-lbl">Total Sales Volume (${esc(yrB)})</div>
-            <div class="card-val">${fmt(b.sales_qtl, 2)} Qtl</div>
-            <div class="card-sub">${fmtN(b.sales_bags)} bags${anData.yr_a ? ` • ${esc(yrA)}: ${fmt(a.sales_qtl, 2)} Qtl` : ''}</div>
-            <div>${anFmtDelta(d.sales_qtl, d.sales_qtl_pct, ' Qtl', false)}</div>
+            <div class="card-lbl">Total Sales Volume</div>
+            <div class="card-val">${fmt(k.sales_qtl, 2)} Qtl</div>
+            <div class="card-sub">${fmtN(k.sales_bags)} bags</div>
           </div>
           <div class="card gd">
-            <div class="card-lbl">Total Purchase Spend (${esc(yrB)})</div>
-            <div class="card-val">Rs. ${fmt(b.purchases_amount, 0)}</div>
-            <div class="card-sub">${b.purchases_count} bills${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.purchases_amount, 0)}` : ''}</div>
-            <div>${anFmtDelta(d.purchases_amount, d.purchases_amount_pct, '', true)}</div>
+            <div class="card-lbl">Total Purchase Spend</div>
+            <div class="card-val">Rs. ${fmt(k.purchases_amount, 0)}</div>
+            <div class="card-sub">${k.purchases_count} bills</div>
           </div>
           <div class="card yl">
-            <div class="card-lbl">Total Purchase Volume (${esc(yrB)})</div>
-            <div class="card-val">${fmt(b.purchases_qtl, 2)} Qtl</div>
-            <div class="card-sub">${fmtN(b.purchases_bags)} bags${anData.yr_a ? ` • ${esc(yrA)}: ${fmt(a.purchases_qtl, 2)} Qtl` : ''}</div>
-            <div>${anFmtDelta(d.purchases_qtl, d.purchases_qtl_pct, ' Qtl', false)}</div>
+            <div class="card-lbl">Total Purchase Volume</div>
+            <div class="card-val">${fmt(k.purchases_qtl, 2)} Qtl</div>
+            <div class="card-sub">${fmtN(k.purchases_bags)} bags</div>
           </div>
           <div class="card rd">
-            <div class="card-lbl">Outstanding Receivables (${esc(yrB)})</div>
-            <div class="card-val">Rs. ${fmt(b.sales_outstanding, 0)}</div>
-            <div class="card-sub">Sales balance due${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.sales_outstanding, 0)}` : ''}</div>
+            <div class="card-lbl">Outstanding Receivables</div>
+            <div class="card-val">Rs. ${fmt(k.sales_outstanding, 0)}</div>
+            <div class="card-sub">Sales balance due</div>
           </div>
           <div class="card rd">
-            <div class="card-lbl">Outstanding Payables (${esc(yrB)})</div>
-            <div class="card-val">Rs. ${fmt(b.purchases_outstanding, 0)}</div>
-            <div class="card-sub">Purchase balance due${anData.yr_a ? ` • ${esc(yrA)}: Rs. ${fmt(a.purchases_outstanding, 0)}` : ''}</div>
+            <div class="card-lbl">Outstanding Payables</div>
+            <div class="card-val">Rs. ${fmt(k.purchases_outstanding, 0)}</div>
+            <div class="card-sub">Purchase balance due</div>
           </div>
         </div>
 
@@ -6410,10 +6391,10 @@
           <div class="an-paddy-grid">${paddyHtml}</div>
         </div>
 
-        <!-- Section 2: Variety-Wise Comparison -->
+        <!-- Section 2: Variety-Wise Breakdown -->
         <div class="an-sec-card">
           <div class="an-sec-hdr">
-            <h3 class="an-sec-title">📦 Variety-Wise Pricing &amp; Volume Comparison</h3>
+            <h3 class="an-sec-title">📦 Variety-Wise Pricing &amp; Volume</h3>
             <div class="ia-btn-group">
               <button type="button" class="ia-btn ${anVarMode === 'purchases' ? 'active' : ''}" onclick="setAnVarMode('purchases')">Purchases</button>
               <button type="button" class="ia-btn ${anVarMode === 'sales' ? 'active' : ''}" onclick="setAnVarMode('sales')">Sales</button>
@@ -6431,10 +6412,6 @@
                 <button type="button" class="ia-btn ${anRankGroup === 'vendors' ? 'active' : ''}" onclick="setAnRankGroup('vendors')">Vendors</button>
                 <button type="button" class="ia-btn ${anRankGroup === 'buyers' ? 'active' : ''}" onclick="setAnRankGroup('buyers')">Buyers</button>
                 <button type="button" class="ia-btn ${anRankGroup === 'brokers' ? 'active' : ''}" onclick="setAnRankGroup('brokers')">Brokers</button>
-              </div>
-              <div class="ia-btn-group">
-                <button type="button" class="ia-btn ${anRankYear === 'b' ? 'active' : ''}" onclick="setAnRankYear('b')">${esc(yrB)}</button>
-                ${anData.yr_a ? `<button type="button" class="ia-btn ${anRankYear === 'a' ? 'active' : ''}" onclick="setAnRankYear('a')">${esc(yrA)}</button>` : ''}
               </div>
               <input type="text" id="an-rank-search" class="an-sel" placeholder="Filter name…" oninput="renderAnRankings()" style="min-width:160px;" />
             </div>
@@ -6458,17 +6435,10 @@
       renderAnalyticsPage();
     }
 
-    function setAnRankYear(yrKey) {
-      anRankYear = yrKey;
-      renderAnalyticsPage();
-    }
-
     function renderAnVarietyTable() {
       const wrap = document.getElementById('an-variety-table');
       if (!wrap || !anData) return;
       const rows = (anData.varieties && anData.varieties[anVarMode]) || [];
-      const yrA = anData.yr_a || 'Prior';
-      const yrB = anData.yr_b || 'Current';
       if (!rows.length) {
         wrap.innerHTML = `<div class="empty">No ${anVarMode} variety records in this period.</div>`;
         return;
@@ -6478,35 +6448,24 @@
           <thead>
             <tr>
               <th>Variety</th>
-              ${anData.yr_a ? `<th class="num">${esc(yrA)} Qtl</th><th class="num">${esc(yrA)} Avg Rate</th><th class="num">${esc(yrA)} Amt</th>` : ''}
-              <th class="num">${esc(yrB)} Orders</th>
-              <th class="num">${esc(yrB)} Bags</th>
-              <th class="num">${esc(yrB)} Qtl</th>
-              <th class="num">${esc(yrB)} Avg Rate</th>
+              <th class="num">Orders</th>
+              <th class="num">Bags</th>
+              <th class="num">Quintals</th>
+              <th class="num">Avg Rate</th>
               <th class="num">Min–Max Rate</th>
-              <th class="num">${esc(yrB)} Amt</th>
-              ${anData.yr_a ? `<th class="num">Rate Δ</th><th class="num">Vol Δ</th>` : ''}
+              <th class="num">Total Amount</th>
             </tr>
           </thead>
           <tbody>
             ${rows.map(r => `
               <tr>
                 <td style="font-weight:600;">${esc(r.variety)}</td>
-                ${anData.yr_a ? `
-                  <td class="num">${fmt(r.a.qtl, 2)}</td>
-                  <td class="num">Rs. ${fmt(r.a.avg_rate, 2)}</td>
-                  <td class="num">Rs. ${fmt(r.a.amount, 0)}</td>
-                ` : ''}
-                <td class="num">${r.b.orders}</td>
-                <td class="num">${fmtN(r.b.bags)}</td>
-                <td class="num">${fmt(r.b.qtl, 2)}</td>
-                <td class="num" style="font-weight:600;">Rs. ${fmt(r.b.avg_rate, 2)}</td>
-                <td class="num" style="color:var(--tx2); font-size:12px;">${r.b.min_rate > 0 ? `${fmt(r.b.min_rate, 0)}–${fmt(r.b.max_rate, 0)}` : '—'}</td>
-                <td class="num" style="font-weight:600;">Rs. ${fmt(r.b.amount, 0)}</td>
-                ${anData.yr_a ? `
-                  <td class="num">${r.rate_diff !== null ? anFmtDelta(r.rate_diff, r.rate_pct, '', false) : '—'}</td>
-                  <td class="num">${anFmtDelta(r.qtl_diff, r.qtl_pct, ' Qtl', false)}</td>
-                ` : ''}
+                <td class="num">${r.orders}</td>
+                <td class="num">${fmtN(r.bags)}</td>
+                <td class="num">${fmt(r.qtl, 2)}</td>
+                <td class="num" style="font-weight:600;">Rs. ${fmt(r.avg_rate, 2)}</td>
+                <td class="num" style="color:var(--tx2); font-size:12px;">${r.min_rate > 0 ? `${fmt(r.min_rate, 0)}–${fmt(r.max_rate, 0)}` : '—'}</td>
+                <td class="num" style="font-weight:600;">Rs. ${fmt(r.amount, 0)}</td>
               </tr>
             `).join('')}
           </tbody>
@@ -6519,9 +6478,7 @@
       const search = (document.getElementById('an-rank-search')?.value || '').trim().toLowerCase();
       const raw = (anData.rankings && anData.rankings[anRankGroup]) || [];
       const list = raw
-        .map(item => ({ name: item.name, ...item[anRankYear] }))
         .filter(item => item.orders > 0 && (!search || item.name.toLowerCase().includes(search)))
-        .sort((x, y) => y.amount - x.amount)
         .slice(0, 50);
 
       if (!list.length) {
