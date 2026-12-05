@@ -222,8 +222,10 @@ def _extract_mdb_records(mdb_path, tenant_id, read_table_fn):
     today = dobj.today()
 
     for row in io_rows:
-        mode_val = _ss(row[mode_i]).lower() if mode_i is not None else ''
-        type_val = _ss(row[type_i]).lower() if type_i is not None else ''
+        raw_mode = _ss(row[mode_i]) if mode_i is not None else ''
+        raw_type = _ss(row[type_i]) if type_i is not None else ''
+        mode_val = raw_mode.lower()
+        type_val = raw_type.lower()
 
         if 'sale' in mode_val or 'sale' in type_val:
             mode_norm = 'sales'
@@ -286,10 +288,11 @@ def _extract_mdb_records(mdb_path, tenant_id, read_table_fn):
             balance = round(max(total_amount - paid_amt, 0.0), 2)
 
         orders_records.append((
-            fy, io_id, bill_no, mode_norm, loaded_iso, raw_date_str,
+            fy, io_id, bill_no, mode_norm, raw_mode, raw_type, loaded_iso, raw_date_str,
             party, broker, ' / '.join(varieties_seen) or '—',
             total_bags, total_qtl, total_amount, paid_amt, balance,
-            days_since, oth_lkp.get(io_id, '')
+            days_since, oth_lkp.get(io_id, ''),
+            dc['credit'], dc['debit']
         ))
 
         for entry in pay_info['entries']:
@@ -305,6 +308,104 @@ def _extract_mdb_records(mdb_path, tenant_id, read_table_fn):
     return orders_records, item_records, payment_records, journal_records
 
 
+def _dedup_analytics_records(per_file_results):
+    """Deduplicate carried-forward bills across MDB files using the 8-field signature:
+    (mode, bill_no, broker, party, loaded_date, amount, qtl, type).
+    Older file's duplicate is superseded by the newer file's record; any prior partial payments are preserved.
+    """
+    all_orders = []
+    all_items = []
+    all_payments = []
+    all_journal = []
+
+    seen_cf = {}          # cf_key -> (file_idx, pos_in_all_orders)
+    superseded_keys = set()   # (fiscal_year, io_id)
+    remap_target = {}         # (old_fy, old_io_id) -> (new_fy, new_io_id)
+
+    for file_idx, (o_list, it_list, pay_list, jnl_list) in enumerate(per_file_results):
+        for o in o_list:
+            # o indices: 0=fy, 1=io_id, 2=bill_no, 3=mode_norm, 4=raw_mode, 5=raw_type,
+            #            6=loaded_iso, 7=loaded_raw, 8=party, 9=broker, 10=variety,
+            #            11=bags, 12=qtl, 13=amount, 14=paid, 15=balance, 16=days_since, 17=cd,
+            #            18=dc_credit, 19=dc_debit
+            bill = (o[2] or '').strip().lower()
+            cf_key = None
+            if bill and bill != '—':
+                cf_key = (
+                    (o[4] or '').strip().lower(),
+                    bill,
+                    (o[9] or '').strip().lower(),
+                    (o[8] or '').strip().lower(),
+                    (o[6] or '').strip(),
+                    round(float(o[13] or 0), 2),
+                    round(float(o[12] or 0), 2),
+                    (o[5] or '').strip().lower(),
+                )
+
+            if cf_key is not None and cf_key in seen_cf:
+                prev_file_idx, prev_pos = seen_cf[cf_key]
+                if file_idx > prev_file_idx:
+                    prev_o = all_orders[prev_pos]
+                    superseded_keys.add((prev_o[0], prev_o[1]))
+                    remap_target[(prev_o[0], prev_o[1])] = (o[0], o[1])
+                    all_orders[prev_pos] = list(o)
+                    seen_cf[cf_key] = (file_idx, prev_pos)
+                    continue
+
+            all_orders.append(list(o))
+            if cf_key is not None and cf_key not in seen_cf:
+                seen_cf[cf_key] = (file_idx, len(all_orders) - 1)
+
+        all_items.extend(it_list)
+        all_payments.extend(pay_list)
+        all_journal.extend(jnl_list)
+
+    # Filter out superseded order items
+    filtered_items = [it for it in all_items if (it[0], it[1]) not in superseded_keys]
+
+    # Preserve non-duplicate payments if any existed on an older carried-forward record
+    order_by_id = {(o[0], o[1]): o for o in all_orders}
+    pay_sigs_by_order = {}
+    kept_payments = []
+    for pay in all_payments:
+        oid_key = (pay[0], pay[1])
+        if oid_key not in superseded_keys:
+            kept_payments.append(pay)
+            pay_sigs_by_order.setdefault(oid_key, set()).add(
+                (pay[7] or '', round(float(pay[11] or 0), 2), pay[9] or '', pay[10] or '')
+            )
+
+    for pay in all_payments:
+        oid_key = (pay[0], pay[1])
+        if oid_key in superseded_keys:
+            target = remap_target.get(oid_key)
+            # Follow chain if carried forward across >2 files
+            while target in remap_target:
+                target = remap_target[target]
+            if target and target in order_by_id:
+                sig = (pay[7] or '', round(float(pay[11] or 0), 2), pay[9] or '', pay[10] or '')
+                sigs = pay_sigs_by_order.setdefault(target, set())
+                if sig not in sigs:
+                    sigs.add(sig)
+                    tgt_o = order_by_id[target]
+                    remapped = (
+                        target[0], target[1], tgt_o[2], tgt_o[3], tgt_o[8], tgt_o[9],
+                        tgt_o[6], pay[7], pay[8], pay[9], pay[10], pay[11], pay[12]
+                    )
+                    kept_payments.append(remapped)
+                    # Update surviving order's paid & balance
+                    new_paid = round(float(tgt_o[14] or 0) + float(pay[11] or 0), 2)
+                    tgt_o[14] = new_paid
+                    if tgt_o[3] == 'sales':
+                        tgt_o[15] = round(max(float(tgt_o[13] or 0) - new_paid, 0.0), 2)
+                    else:
+                        tgt_o[15] = round(max(float(tgt_o[13] or 0) - float(tgt_o[18] or 0) + float(tgt_o[19] or 0) - new_paid, 0.0), 2)
+
+    # Strip internal dc_credit/dc_debit helper fields (indices 18, 19) before SQLite insert
+    final_orders = [tuple(o[:18]) for o in all_orders]
+    return final_orders, filtered_items, kept_payments, all_journal
+
+
 def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
     """Build or reuse <tenant_dir>/analytics.db when .mdb mtimes match."""
     db_path = os.path.join(tenant_dir, 'analytics.db')
@@ -314,7 +415,7 @@ def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
             state.append([p, os.path.getmtime(p)])
         except Exception:
             pass
-    state_json = json.dumps(state)
+    state_json = json.dumps({'schema': 2, 'files': state})
 
     lock = _get_tenant_lock(tenant_id)
     with lock:
@@ -330,13 +431,11 @@ def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
             except Exception:
                 pass
 
-        all_orders, all_items, all_payments, all_journal = [], [], [], []
-        for p in mdb_paths:
-            o, it, pay, jnl = _extract_mdb_records(p, tenant_id, read_table_fn)
-            all_orders.extend(o)
-            all_items.extend(it)
-            all_payments.extend(pay)
-            all_journal.extend(jnl)
+        per_file = []
+        for p in sorted(mdb_paths):
+            per_file.append(_extract_mdb_records(p, tenant_id, read_table_fn))
+
+        all_orders, all_items, all_payments, all_journal = _dedup_analytics_records(per_file)
 
         tmp_db = db_path + '.tmp'
         if os.path.exists(tmp_db):
@@ -352,6 +451,7 @@ def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
                 CREATE TABLE meta (key TEXT PRIMARY KEY, val TEXT);
                 CREATE TABLE orders (
                     fiscal_year TEXT, io_id TEXT, bill_no TEXT, mode TEXT,
+                    raw_mode TEXT, order_type TEXT,
                     loaded_date TEXT, loaded_raw TEXT, party TEXT, broker TEXT,
                     variety TEXT, bags REAL, qtl REAL, amount REAL,
                     paid REAL, balance REAL, days_since_load INTEGER, cd TEXT
@@ -373,7 +473,7 @@ def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
                 );
             """)
             cur.executemany(
-                "INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO orders VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 all_orders
             )
             cur.executemany(

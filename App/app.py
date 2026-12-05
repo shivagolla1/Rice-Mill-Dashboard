@@ -479,6 +479,57 @@ def read_table(tname):
 
 
 # ── ORDERS (IO + IO Details + Confirmation + Journal summary) ─────────────────
+def _carry_forward_key(o):
+    """8-field signature for detecting carried-forward bills across fiscal-year MDB files."""
+    bill = (o.get('bill_no') or '').strip().lower()
+    if not bill or bill == '—':
+        return None
+    return (
+        (o.get('mode') or '').strip().lower(),
+        bill,
+        (o.get('broker') or '').strip().lower(),
+        (o.get('party') or '').strip().lower(),
+        (o.get('loaded_date') or '').strip(),
+        round(float(o.get('amount') or 0), 2),
+        round(float(o.get('qtl') or 0), 2),
+        (o.get('type') or '').strip().lower(),
+    )
+
+
+def _merge_carry_forward_payments(old_o, new_o):
+    """If an older carried-forward bill had partial payments not present in the newer file, preserve them."""
+    old_pays = old_o.get('payments') or []
+    if not old_pays or (old_o.get('paid') or 0) <= 0:
+        return new_o
+    new_pays = list(new_o.get('payments') or [])
+    existing_sigs = {
+        (p.get('pay_date') or '', round(float(p.get('amount') or 0), 2), p.get('dr_account') or '', p.get('cr_account') or '')
+        for p in new_pays
+    }
+    added = False
+    for p in old_pays:
+        sig = (p.get('pay_date') or '', round(float(p.get('amount') or 0), 2), p.get('dr_account') or '', p.get('cr_account') or '')
+        if sig not in existing_sigs:
+            new_pays.append(p)
+            existing_sigs.add(sig)
+            added = True
+    if not added:
+        return new_o
+    new_pays.sort(key=lambda x: x.get('pay_date') or '')
+    total_paid = round(sum(float(p.get('amount') or 0) for p in new_pays), 2)
+    amt = float(new_o.get('amount') or 0)
+    adjs = new_o.get('adjustments') or []
+    total_credit = sum(float(a.get('credit') or 0) for a in adjs)
+    total_debit = sum(float(a.get('debit') or 0) for a in adjs)
+    is_sales = 'sale' in (new_o.get('mode') or '').lower() or 'sale' in (new_o.get('type') or '').lower()
+    bal = round(max(amt - total_paid, 0.0), 2) if is_sales else round(max(amt - total_credit + total_debit - total_paid, 0.0), 2)
+    merged = dict(new_o)
+    merged['payments'] = new_pays
+    merged['paid'] = total_paid
+    merged['balance'] = bal
+    return merged
+
+
 def get_transactions(mode_filter, tenant_id=None):
     if not tenant_id:
         tenant_id = get_current_tenant_id()
@@ -488,10 +539,23 @@ def get_transactions(mode_filter, tenant_id=None):
         return []
 
     all_orders = []
-    for mdb_path in mdb_paths:
+    seen_cf = {}  # cf_key -> (file_idx, pos_in_all_orders)
+    for file_idx, mdb_path in enumerate(mdb_paths):
         orders = _get_transactions_from_mdb(mode_filter, tenant_id, mdb_path)
-        if isinstance(orders, list):
-            all_orders.extend(orders)
+        if not isinstance(orders, list):
+            continue
+        for o in orders:
+            cf_key = _carry_forward_key(o)
+            if cf_key is not None and cf_key in seen_cf:
+                prev_file_idx, prev_pos = seen_cf[cf_key]
+                if file_idx > prev_file_idx:
+                    # Newer fiscal file's carried-forward record supersedes older file's unpaid duplicate
+                    all_orders[prev_pos] = _merge_carry_forward_payments(all_orders[prev_pos], o)
+                    seen_cf[cf_key] = (file_idx, prev_pos)
+                    continue
+            all_orders.append(o)
+            if cf_key is not None and cf_key not in seen_cf:
+                seen_cf[cf_key] = (file_idx, len(all_orders) - 1)
 
     # Sort merged results chronologically descending (loaded_date is DD.MM.YY)
     all_orders.sort(
@@ -1158,6 +1222,27 @@ def api_stocks_trial_balance():
             'bags': 0.0, 'qtls': 0.0, 'jama': 0.0, 'kharchu': 0.0, 'min_date': ''
         }))
 
+        # Identify superseded carried-forward IO IDs across MDB files so stocks don't double-count
+        superseded_stock_ios = set()
+        if len(mdb_paths) > 1:
+            seen_stock_cf = {}
+            for f_idx, mp in enumerate(mdb_paths):
+                for mf in ('sales', 'purchases'):
+                    txs = _get_transactions_from_mdb(mf, tenant_id, mp)
+                    if not isinstance(txs, list):
+                        continue
+                    for tx in txs:
+                        ck = _carry_forward_key(tx)
+                        if ck is None:
+                            continue
+                        if ck in seen_stock_cf:
+                            prev_f, prev_mp, prev_io = seen_stock_cf[ck]
+                            if f_idx > prev_f:
+                                superseded_stock_ios.add((prev_mp, prev_io))
+                                seen_stock_cf[ck] = (f_idx, mp, tx.get('io_id', ''))
+                        else:
+                            seen_stock_cf[ck] = (f_idx, mp, tx.get('io_id', ''))
+
         for mdb_path in mdb_paths:
             io_cols,  _, io_rows  = get_cached_table('IO', tenant_id=tenant_id, mdb_path=mdb_path)
             det_cols, _, det_rows = get_cached_table('IO Details', tenant_id=tenant_id, mdb_path=mdb_path)
@@ -1174,6 +1259,8 @@ def api_stocks_trial_balance():
             for r in io_rows:
                 iid = r[io_id_i] if io_id_i is not None else None
                 if iid is None: continue
+                if (mdb_path, ss(iid)) in superseded_stock_ios:
+                    continue
                 io_map[iid] = {
                     'type': ss(r[io_type_i]) if io_type_i is not None else '',
                     'mode': ss(r[io_mode_i]) if io_mode_i is not None else '',
@@ -1193,6 +1280,8 @@ def api_stocks_trial_balance():
                 if not variety or not any(variety.lower().startswith(p) for p in ALLOWED_PREFIXES):
                     continue
                 iid  = r[d_ioid_i] if d_ioid_i is not None else None
+                if (mdb_path, ss(iid)) in superseded_stock_ios:
+                    continue
                 io   = io_map.get(iid, {'type': '', 'mode': '', 'date': ''})
                 typ  = io['type']
                 mode = io['mode']
