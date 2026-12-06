@@ -2872,7 +2872,7 @@
           <path
             d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" />
         </svg></span>
-      <span class="sb-foot-txt"> Last sync<br><span id="sync-time">—</span></span>
+      <span class="sb-foot-txt"> Last uploaded<br><span id="sync-time">—</span></span>
     </div>
     </div>
   </nav>
@@ -3496,6 +3496,7 @@
     const fmtN = n => Number(n).toLocaleString('en-IN');
     const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
     const nowStr = () => { const d = new Date(); return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' · ' + d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) };
+    const fmtUploadTime = ts => { if (!ts) return '—'; const d = new Date(ts); return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) + ' · ' + d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }); };
 
     function parseDateStr(s) {
       if (!s) return null;
@@ -3646,7 +3647,6 @@
       try {
         const res = await fetch('/api/orders');
         const data = await res.json();
-        document.getElementById('sync-time').textContent = nowStr();
         if (data.error) {
           const msgs = { file_not_found: '⚠ .mdb file not found — select or place the file in the data/ folder', not_installed: '⚠ Run setup.bat to install access_parser' };
           document.getElementById('orders-body').innerHTML = `<tr><td colspan="15" class="td"><div class="banner warn">${msgs[data.error] || '⚠ ' + esc(data.error)}</div></td></tr>`;
@@ -4226,7 +4226,6 @@
         if (stkRaw.error) throw new Error(stkRaw.error);
         allStkGroups = stkRaw;
         stkApplyF();
-        document.getElementById('sync-time').textContent = nowStr();
       } catch (e) {
         document.getElementById('stk-body').innerHTML = `<tr><td colspan="5" class="td"><div class="empty">Error: ${esc(e.message)}</div></td></tr>`;
       }
@@ -4700,6 +4699,8 @@
           }
           const sub = document.getElementById('db-filename-sub');
           if (sub) sub.textContent = `All tables in ${data.filename}`;
+          const syncEl = document.getElementById('sync-time');
+          if (syncEl && data.last_uploaded_ts) syncEl.textContent = fmtUploadTime(data.last_uploaded_ts);
           loadOrders();
         } else {
           if (overlay) overlay.style.display = 'flex';
@@ -4763,7 +4764,6 @@
         if (!res.ok) throw new Error(res.statusText);
         allJournal = await res.json();
         jApplyF();
-        document.getElementById('sync-time').textContent = nowStr();
       } catch (e) {
         document.getElementById('jnl-body').innerHTML = `<tr><td colspan="7" class="td"><div class="empty">Error: ${esc(e.message)}</div></td></tr>`;
       }

@@ -1339,11 +1339,18 @@ def api_database_status():
     tenant_id = get_current_tenant_id()
     mdb_paths = _get_tenant_mdb_paths(tenant_id)
     exists = len(mdb_paths) > 0
+    last_uploaded_ts = None
+    if exists:
+        try:
+            last_uploaded_ts = int(max(os.path.getmtime(p) for p in mdb_paths) * 1000)
+        except Exception:
+            last_uploaded_ts = None
     return jsonify({
         'path': ', '.join(mdb_paths) if exists else '',
         'filename': ', '.join(os.path.basename(p) for p in mdb_paths) if exists else '',
         'files': [os.path.basename(p) for p in mdb_paths],
         'exists': exists,
+        'last_uploaded_ts': last_uploaded_ts,
         'cache_ready': True
     })
 
