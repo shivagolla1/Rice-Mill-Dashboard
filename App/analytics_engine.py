@@ -309,8 +309,8 @@ def _extract_mdb_records(mdb_path, tenant_id, read_table_fn):
 
 
 def _dedup_analytics_records(per_file_results):
-    """Deduplicate carried-forward bills across MDB files using the 8-field signature:
-    (mode, bill_no, broker, party, loaded_date, amount, qtl, type).
+    """Deduplicate carried-forward bills across MDB files using the 7-field signature:
+    (mode, bill_no, party, loaded_date, amount, qtl, type) (excludes broker).
     Older file's duplicate is superseded by the newer file's record; any prior partial payments are preserved.
     """
     all_orders = []
@@ -329,18 +329,17 @@ def _dedup_analytics_records(per_file_results):
             #            11=bags, 12=qtl, 13=amount, 14=paid, 15=balance, 16=days_since, 17=cd,
             #            18=dc_credit, 19=dc_debit
             bill = (o[2] or '').strip().lower()
-            cf_key = None
-            if bill and bill != '—':
-                cf_key = (
-                    (o[4] or '').strip().lower(),
-                    bill,
-                    (o[9] or '').strip().lower(),
-                    (o[8] or '').strip().lower(),
-                    (o[6] or '').strip(),
-                    round(float(o[13] or 0), 2),
-                    round(float(o[12] or 0), 2),
-                    (o[5] or '').strip().lower(),
-                )
+            if bill in ('—', '-', 'none', 'null'):
+                bill = ''
+            cf_key = (
+                (o[4] or '').strip().lower(),
+                bill,
+                (o[8] or '').strip().lower(),
+                (o[6] or '').strip(),
+                round(float(o[13] or 0), 2),
+                round(float(o[12] or 0), 2),
+                (o[5] or '').strip().lower(),
+            )
 
             if cf_key is not None and cf_key in seen_cf:
                 prev_file_idx, prev_pos = seen_cf[cf_key]
@@ -415,7 +414,7 @@ def ensure_analytics_index(tenant_id, tenant_dir, mdb_paths, read_table_fn):
             state.append([p, os.path.getmtime(p)])
         except Exception:
             pass
-    state_json = json.dumps({'schema': 2, 'files': state})
+    state_json = json.dumps({'schema': 3, 'files': state})
 
     lock = _get_tenant_lock(tenant_id)
     with lock:

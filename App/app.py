@@ -480,14 +480,13 @@ def read_table(tname):
 
 # ── ORDERS (IO + IO Details + Confirmation + Journal summary) ─────────────────
 def _carry_forward_key(o):
-    """8-field signature for detecting carried-forward bills across fiscal-year MDB files."""
+    """7-field signature for detecting carried-forward bills across fiscal-year MDB files (excludes broker)."""
     bill = (o.get('bill_no') or '').strip().lower()
-    if not bill or bill == '—':
-        return None
+    if bill in ('—', '-', 'none', 'null'):
+        bill = ''
     return (
         (o.get('mode') or '').strip().lower(),
         bill,
-        (o.get('broker') or '').strip().lower(),
         (o.get('party') or '').strip().lower(),
         (o.get('loaded_date') or '').strip(),
         round(float(o.get('amount') or 0), 2),
