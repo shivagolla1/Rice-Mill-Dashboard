@@ -740,6 +740,8 @@ _STOP_WORDS = {
     'show', 'list', 'find', 'check', 'get', 'about', 'regarding', 'did', 'do',
     'does', 'data', 'orders', 'bills', 'bill', 'freight', 'labour', 'labor',
     'hamali', 'expense', 'expenses', 'history', 'till', 'now', 'today',
+    'monthly', 'month', 'months', 'wise', 'per', 'karchu', 'kharchu',
+    'debit', 'jama', 'credit', 'account', 'accounts',
 }
 
 
@@ -947,11 +949,15 @@ def ask_analytics(db_path, question):
         all_brokers = [r[0] for r in cur.fetchall()]
         cur.execute("SELECT DISTINCT variety FROM order_items WHERE variety != '' AND variety != '—'")
         all_varieties = [r[0] for r in cur.fetchall()]
+        cur.execute("SELECT DISTINCT cr_account FROM journal WHERE cr_account != '' AND cr_account != '—'")
+        all_cr_accounts = [r[0] for r in cur.fetchall()]
 
         q_lower = q.lower()
         matched_varieties = _match_entities(q, all_varieties, min_score=0.72)
         matched_parties = _match_entities(q, all_parties, min_score=0.72)
         matched_brokers = _match_entities(q, all_brokers, min_score=0.75) if not matched_parties else []
+        matched_cr = _match_entities(q, all_cr_accounts, min_score=0.72)
+        is_monthly = bool(re.search(r'\b(monthly|month[\s-]+wise|per\s+month|by\s+month)\b', q_lower))
         tf = _extract_time_filter(q, years)
 
         # Detect mode
@@ -1022,6 +1028,8 @@ def ask_analytics(db_path, question):
             interp_parts.append(f"Broker: {', '.join(matched_brokers[:3])}")
         if matched_varieties:
             interp_parts.append(f"Variety: {', '.join(matched_varieties[:3])}")
+        if intent == 'expenses' and matched_cr:
+            interp_parts.append(f"Debit/Karchu: {', '.join(matched_cr[:3])}")
         interp_parts.append(f"Period: {tf['label']}")
         interpreted_as = "  •  ".join(interp_parts)
 
@@ -1186,6 +1194,18 @@ def ask_analytics(db_path, question):
                     matched_kws.extend(terms)
             matched_kws = list(dict.fromkeys(matched_kws))
 
+            rem_tokens = [
+                t for t in _clean_tokens(q)
+                if len(t) >= 3
+                and not re.fullmatch(r'\d+', t)
+                and t not in {
+                    'jan', 'january', 'feb', 'february', 'mar', 'march', 'apr', 'april',
+                    'may', 'jun', 'june', 'jul', 'july', 'aug', 'august', 'sep', 'sept',
+                    'september', 'oct', 'october', 'nov', 'november', 'dec', 'december',
+                    'fy', 'total', 'sum', 'all', 'yoy',
+                }
+            ]
+
             j_clauses, j_params = [], []
             if tf['fiscal_year']:
                 j_clauses.append("fiscal_year = ?")
@@ -1196,35 +1216,204 @@ def ask_analytics(db_path, question):
             if tf['date_to']:
                 j_clauses.append("tx_date <= ?")
                 j_params.append(tf['date_to'])
-            if matched_kws:
+
+            # Filter strictly by Debit/Karchu Account (journal.cr_account)
+            if matched_cr:
+                ph = ','.join(['?'] * len(matched_cr))
+                j_clauses.append(f"cr_account IN ({ph})")
+                j_params.extend(matched_cr)
+                filter_entities = matched_cr
+            elif matched_kws:
                 or_parts = []
                 for kw in matched_kws:
-                    or_parts.append("(LOWER(dr_account) LIKE ? OR LOWER(cr_account) LIKE ? OR LOWER(details) LIKE ?)")
-                    j_params.extend([f"%{kw}%", f"%{kw}%", f"%{kw}%"])
+                    if kw == 'lorry':
+                        or_parts.append("(LOWER(cr_account) LIKE ? OR LOWER(details) LIKE ?)")
+                        j_params.extend([f"%{kw}%", f"%{kw}%"])
+                    else:
+                        or_parts.append("LOWER(cr_account) LIKE ?")
+                        j_params.append(f"%{kw}%")
                 j_clauses.append("(" + " OR ".join(or_parts) + ")")
+                filter_entities = matched_kws
+            elif rem_tokens:
+                or_parts = []
+                for tok in rem_tokens:
+                    or_parts.append("LOWER(cr_account) LIKE ?")
+                    j_params.append(f"%{tok}%")
+                j_clauses.append("(" + " OR ".join(or_parts) + ")")
+                filter_entities = rem_tokens
+            else:
+                filter_entities = []
 
             w_sql = ("WHERE " + " AND ".join(j_clauses)) if j_clauses else ""
             cur.execute(f"SELECT COUNT(*) as cnt, COALESCE(SUM(amount),0) as total FROM journal {w_sql}", j_params)
             agg = cur.fetchone()
+
+            # Also check Rice Sales (orders with mode = 'sales') for matching party (e.g., Cooking)
+            s_agg = {'cnt': 0, 'qtl': 0.0, 'amount': 0.0}
+            s_clauses, s_params = ["mode = 'sales'"], []
+            if matched_parties:
+                if tf['fiscal_year']:
+                    s_clauses.append("fiscal_year = ?")
+                    s_params.append(tf['fiscal_year'])
+                if tf['date_from']:
+                    s_clauses.append("loaded_date >= ?")
+                    s_params.append(tf['date_from'])
+                if tf['date_to']:
+                    s_clauses.append("loaded_date <= ?")
+                    s_params.append(tf['date_to'])
+                ph = ','.join(['?'] * len(matched_parties))
+                s_clauses.append(f"party IN ({ph})")
+                s_params.extend(matched_parties)
+                s_where = "WHERE " + " AND ".join(s_clauses)
+                cur.execute(
+                    f"SELECT COUNT(*) as cnt, COALESCE(SUM(qtl),0) as qtl, COALESCE(SUM(amount),0) as amount FROM orders {s_where}",
+                    s_params,
+                )
+                s_row = cur.fetchone()
+                if s_row:
+                    s_agg = dict(s_row)
+            else:
+                s_where = ""
+
+            has_sales = int(s_agg['cnt'] or 0) > 0
+            j_total = float(agg['total'] or 0)
+            s_total = float(s_agg['amount'] or 0)
+            combined_total = j_total + s_total
+
+            cards = [
+                {'label': 'Total Debit / Karchu (Journal)', 'value': _fmt_rs(j_total), 'sub': f"{int(agg['cnt'])} entries"},
+            ]
+            if has_sales:
+                cards.append({
+                    'label': f"Rice Sales ({', '.join(matched_parties[:2])})",
+                    'value': _fmt_rs(s_total),
+                    'sub': f"{int(s_agg['cnt'])} orders • {_fmt_qtl(s_agg['qtl'])}",
+                })
+                cards.append({
+                    'label': 'Combined Total',
+                    'value': _fmt_rs(combined_total),
+                    'sub': 'Journal Karchu + Rice Sales',
+                })
+
+            if is_monthly:
+                j_m_sql = (w_sql + " AND tx_date != ''") if w_sql else "WHERE tx_date != ''"
+                cur.execute(f"""
+                    SELECT substr(tx_date, 1, 7) as ym, COUNT(*) as cnt, COALESCE(SUM(amount),0) as total
+                    FROM journal {j_m_sql}
+                    GROUP BY ym ORDER BY ym DESC
+                """, j_params)
+                j_monthly = {r['ym']: {'cnt': int(r['cnt']), 'amount': float(r['total'] or 0)} for r in cur.fetchall() if r['ym']}
+
+                s_monthly = {}
+                if has_sales:
+                    s_m_sql = s_where + " AND loaded_date != ''"
+                    cur.execute(f"""
+                        SELECT substr(loaded_date, 1, 7) as ym, COUNT(*) as cnt,
+                               COALESCE(SUM(qtl),0) as qtl, COALESCE(SUM(amount),0) as total
+                        FROM orders {s_m_sql}
+                        GROUP BY ym ORDER BY ym DESC
+                    """, s_params)
+                    s_monthly = {
+                        r['ym']: {'cnt': int(r['cnt']), 'qtl': float(r['qtl'] or 0), 'amount': float(r['total'] or 0)}
+                        for r in cur.fetchall() if r['ym']
+                    }
+
+                all_yms = sorted(set(j_monthly.keys()) | set(s_monthly.keys()), reverse=True)
+
+                def _fmt_ym(ym):
+                    try:
+                        return datetime.strptime(ym + '-01', '%Y-%m-%d').strftime('%b %Y')
+                    except Exception:
+                        return ym
+
+                if has_sales:
+                    columns = ['Month', 'Karchu Entries', 'Karchu Amount (Rs.)', 'Rice Sales Orders', 'Rice Sales Qtl', 'Rice Sales Amount (Rs.)', 'Combined Total (Rs.)']
+                    rows = []
+                    for ym in all_yms:
+                        jm = j_monthly.get(ym, {'cnt': 0, 'amount': 0.0})
+                        sm = s_monthly.get(ym, {'cnt': 0, 'qtl': 0.0, 'amount': 0.0})
+                        rows.append([
+                            _fmt_ym(ym),
+                            jm['cnt'],
+                            round(jm['amount'], 2),
+                            sm['cnt'],
+                            round(sm['qtl'], 2),
+                            round(sm['amount'], 2),
+                            round(jm['amount'] + sm['amount'], 2),
+                        ])
+                    answer = (
+                        f"Monthly Debit/Karchu totaling {_fmt_rs(j_total)} ({int(agg['cnt'])} entries) "
+                        f"+ Rice Sales {_fmt_rs(s_total)} ({int(s_agg['cnt'])} orders, {_fmt_qtl(s_agg['qtl'])}) "
+                        f"= {_fmt_rs(combined_total)} across {len(all_yms)} months ({tf['label']})."
+                    )
+                else:
+                    columns = ['Month', 'Karchu Entries', 'Karchu Amount (Rs.)']
+                    rows = []
+                    for ym in all_yms:
+                        jm = j_monthly.get(ym, {'cnt': 0, 'amount': 0.0})
+                        rows.append([_fmt_ym(ym), jm['cnt'], round(jm['amount'], 2)])
+                    answer = f"Found {int(agg['cnt'])} Debit/Karchu journal entries totaling {_fmt_rs(j_total)} across {len(all_yms)} months ({tf['label']})."
+
+                return {
+                    'status': 'ok',
+                    'interpreted_as': interpreted_as,
+                    'matched_entities': filter_entities,
+                    'answer': answer,
+                    'cards': cards,
+                    'columns': columns,
+                    'rows': rows,
+                }
+
             cur.execute(f"""
                 SELECT fiscal_year, tx_date, dr_account, cr_account, amount, details
                 FROM journal {w_sql}
                 ORDER BY tx_date DESC LIMIT 100
             """, j_params)
             j_rows = [dict(r) for r in cur.fetchall()]
+
+            if has_sales:
+                cur.execute(f"""
+                    SELECT fiscal_year, loaded_date, bill_no, party, variety, qtl, amount
+                    FROM orders {s_where}
+                    ORDER BY loaded_date DESC LIMIT 100
+                """, s_params)
+                s_rows = [dict(r) for r in cur.fetchall()]
+
+                combined_rows = []
+                for r in j_rows:
+                    combined_rows.append((
+                        r['tx_date'] or '',
+                        ['Journal (Karchu)', r['fiscal_year'], r['tx_date'], r['dr_account'], r['cr_account'], 0.0, round(r['amount'], 2), r['details']],
+                    ))
+                for r in s_rows:
+                    combined_rows.append((
+                        r['loaded_date'] or '',
+                        ['Rice Sales', r['fiscal_year'], r['loaded_date'], r['party'], r['variety'], round(r['qtl'] or 0, 2), round(r['amount'] or 0, 2), f"Bill {r['bill_no']}" if r['bill_no'] else ''],
+                    ))
+                combined_rows.sort(key=lambda x: x[0], reverse=True)
+                columns = ['Source', 'FY', 'Date', 'Dr / Party', 'Cr (Karchu) / Variety', 'Qtl', 'Amount (Rs.)', 'Details / Bill']
+                rows = [item[1] for item in combined_rows]
+                answer = (
+                    f"Found {int(agg['cnt'])} Debit/Karchu entries totaling {_fmt_rs(j_total)} "
+                    f"and {int(s_agg['cnt'])} Rice Sales orders totaling {_fmt_rs(s_total)} ({_fmt_qtl(s_agg['qtl'])}) "
+                    f"— Combined {_fmt_rs(combined_total)} ({tf['label']})."
+                )
+            else:
+                columns = ['FY', 'Date', 'Dr Account (Jama)', 'Cr Account (Karchu)', 'Amount (Rs.)', 'Details']
+                rows = [
+                    [r['fiscal_year'], r['tx_date'], r['dr_account'], r['cr_account'], round(r['amount'], 2), r['details']]
+                    for r in j_rows
+                ]
+                answer = f"Found {int(agg['cnt'])} Debit/Karchu journal entries totaling {_fmt_rs(j_total)} ({tf['label']})."
+
             return {
                 'status': 'ok',
                 'interpreted_as': interpreted_as,
-                'matched_entities': matched_kws,
-                'answer': f"Found {int(agg['cnt'])} journal entries totaling {_fmt_rs(agg['total'])} ({tf['label']}).",
-                'cards': [
-                    {'label': 'Total Journal Amount', 'value': _fmt_rs(agg['total']), 'sub': f"{int(agg['cnt'])} entries"},
-                ],
-                'columns': ['FY', 'Date', 'Dr Account', 'Cr Account', 'Amount (Rs.)', 'Details'],
-                'rows': [
-                    [r['fiscal_year'], r['tx_date'], r['dr_account'], r['cr_account'], round(r['amount'], 2), r['details']]
-                    for r in j_rows
-                ],
+                'matched_entities': filter_entities,
+                'answer': answer,
+                'cards': cards,
+                'columns': columns,
+                'rows': rows,
             }
 
         # ── 5. TOP RANKINGS ───────────────────────────────────────────
