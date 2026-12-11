@@ -3482,6 +3482,20 @@
             </tbody>
           </table>
         </div>
+
+        <!-- Totals Row/Button -->
+        <div class="totals-bar" id="totals-bar-journal">
+          <button id="btn-show-totals-journal" class="btn-totals-trigger" onclick="toggleTotals('journal')">
+            <svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor;margin-right:6px;">
+              <path d="M19 13H5v-2h14v2z" />
+            </svg>
+            Show Totals
+          </button>
+          <div id="totals-content-journal" class="totals-content" style="display:none">
+            <span class="total-item">Total Amount: <strong id="total-amt-journal">0</strong></span>
+            <button class="btn-totals-hide" onclick="toggleTotals('journal')" title="Hide Totals">×</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -3592,7 +3606,7 @@
         `<label class="ms-opt"><input type="checkbox" value="${esc(v)}" onchange="msChange('${id}')"> ${esc(v)}</label>`).join('');
     }
 
-    let showTotalsState = { sales: false, pur: false };
+    let showTotalsState = { sales: false, pur: false, journal: false };
 
     function toggleTotals(tab) {
       showTotalsState[tab] = !showTotalsState[tab];
@@ -3603,7 +3617,8 @@
         triggerBtn.style.display = 'none';
         contentDiv.style.display = 'flex';
         if (tab === 'sales') renderOrders(getFiltered());
-        else renderPurchases(purGetFiltered());
+        else if (tab === 'pur') renderPurchases(purGetFiltered());
+        else if (tab === 'journal') renderJournal(jGetFiltered());
       } else {
         triggerBtn.style.display = 'inline-flex';
         contentDiv.style.display = 'none';
@@ -3612,6 +3627,14 @@
 
     function updateTotals(tab, orders, activeVarieties) {
       if (!showTotalsState[tab]) return;
+      if (tab === 'journal') {
+        let totalAmt = 0;
+        (orders || []).forEach(r => {
+          totalAmt += parseFloat(r.amount) || 0;
+        });
+        document.getElementById('total-amt-journal').textContent = `${R_SYM}${fmt(totalAmt, 0)}`;
+        return;
+      }
       let totalQtl = 0, totalAmt = 0;
       const filterVars = (activeVarieties && activeVarieties.length > 0) ? activeVarieties : null;
       orders.forEach(o => {
@@ -4820,6 +4843,7 @@
       const tbody = document.getElementById('jnl-body');
       if (!rows.length) {
         tbody.innerHTML = `<tr><td colspan="7" class="td"><div class="empty">No entries match filters.</div></td></tr>`;
+        updateTotals('journal', []);
         if (typeof renderMobileJournalCards === 'function') renderMobileJournalCards([]);
         return;
       }
@@ -4834,6 +4858,7 @@
     <td class="td" style="font-size:12px;color:var(--tx3)">${esc(r.type)}</td>
   </tr>`).join('');
 
+      updateTotals('journal', rows);
       if (typeof renderMobileJournalCards === 'function') {
         renderMobileJournalCards(rows);
       }
