@@ -651,7 +651,7 @@ def get_analytics_overview(db_path, date_from=None, date_to=None, preset='season
         def _extract_paddy_rice_key(name):
             s = re.sub(r'[()\[\]\-_.,/]+', ' ', (name or '').lower())
             tokens = [t for t in s.split() if t not in ('paddy', 'raw', 'rice')]
-            return ' '.join(tokens).strip()
+            return ''.join(tokens).strip()
 
         raw_rice_sold_by_key = {}
         for r in sales_vars:
