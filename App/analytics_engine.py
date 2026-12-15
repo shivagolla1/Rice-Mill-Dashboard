@@ -648,8 +648,31 @@ def get_analytics_overview(db_path, date_from=None, date_to=None, preset='season
         pur_vars = _fetch_varieties('purchases')
         sales_vars = _fetch_varieties('sales')
 
-        kpis['paddy_rates'] = [
-            {
+        def _extract_paddy_rice_key(name):
+            s = re.sub(r'[()\[\]\-_.,/]+', ' ', (name or '').lower())
+            tokens = [t for t in s.split() if t not in ('paddy', 'raw', 'rice')]
+            return ' '.join(tokens).strip()
+
+        raw_rice_sold_by_key = {}
+        for r in sales_vars:
+            vl = r['variety'].lower()
+            if 'raw' in vl and 'rice' in vl and not any(x in vl for x in ('broken', 'bran', 'husk', 'paddy')):
+                k = _extract_paddy_rice_key(r['variety'])
+                if k:
+                    raw_rice_sold_by_key[k] = raw_rice_sold_by_key.get(k, 0.0) + float(r['qtl'] or 0.0)
+
+        paddy_rates = []
+        for r in pur_vars:
+            if 'paddy' not in r['variety'].lower():
+                continue
+            q = float(r['qtl'] or 0.0)
+            gross_rice = round(q * 0.60, 2)
+            gross_veh = round(gross_rice / 300.0, 2)
+            key = _extract_paddy_rice_key(r['variety'])
+            sold_rice = round(raw_rice_sold_by_key.get(key, 0.0), 2) if key else 0.0
+            bal_rice = round(max(gross_rice - sold_rice, 0.0), 2)
+            bal_veh = round(bal_rice / 300.0, 2)
+            paddy_rates.append({
                 'variety': r['variety'],
                 'orders': r['orders'],
                 'bags': r['bags'],
@@ -658,10 +681,18 @@ def get_analytics_overview(db_path, date_from=None, date_to=None, preset='season
                 'min_rate': r['min_rate'],
                 'max_rate': r['max_rate'],
                 'amount': r['amount'],
-            }
-            for r in pur_vars
-            if 'paddy' in r['variety'].lower()
-        ]
+                'rice_qtl': bal_rice,
+                'vehicles': bal_veh,
+                'gross_rice_qtl': gross_rice,
+                'gross_vehicles': gross_veh,
+                'sold_rice_qtl': sold_rice,
+                'balance_rice_qtl': bal_rice,
+                'balance_vehicles': bal_veh,
+            })
+
+        kpis['paddy_rates'] = paddy_rates
+        kpis['paddy_total_gross_vehicles'] = round(sum(p['gross_vehicles'] for p in paddy_rates), 2)
+        kpis['paddy_total_vehicles'] = round(sum(p['balance_vehicles'] for p in paddy_rates), 2)
 
         # Section 3: Top Parties & Brokers
         def _fetch_rankings(group_col, mode_filter=None):
