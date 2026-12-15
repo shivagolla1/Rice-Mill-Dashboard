@@ -2541,16 +2541,116 @@
         justify-content: center;
         gap: 3px;
         color: var(--tx2);
-        font-size: 10px;
+        font-size: 9.5px;
         font-weight: 600;
         text-decoration: none;
         flex: 1;
+        min-width: 0;
         height: 100%;
-        padding: 4px 0;
+        padding: 4px 2px;
         box-sizing: border-box;
         cursor: pointer;
         transition: all 0.15s ease;
         overflow: hidden;
+      }
+
+      /* Mobile Analytics: keep only Ask Your Data + Compact Quick Range + Weighted Avg */
+      .an-desktop-only {
+        display: none !important;
+      }
+
+      #page-analytics .an-ask-box {
+        padding: 14px;
+        margin-bottom: 14px;
+      }
+
+      #page-analytics .an-ask-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      #page-analytics .an-ask-inp {
+        width: 100%;
+        font-size: 15px;
+        padding: 10px 12px;
+      }
+
+      #page-analytics .an-ask-btn {
+        width: 100%;
+        padding: 10px 14px;
+      }
+
+      #page-analytics .an-chips {
+        gap: 6px;
+        margin-top: 10px;
+      }
+
+      #page-analytics .an-chip {
+        font-size: 11px;
+        padding: 5px 10px;
+      }
+
+      #an-ask-results .an-kpi-grid {
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 10px;
+      }
+
+      #an-ask-results .tw {
+        display: block !important;
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+      }
+
+      #an-ask-results .tw table {
+        min-width: 460px;
+        font-size: 12px;
+      }
+
+      #an-ask-results .tw th,
+      #an-ask-results .tw td {
+        padding: 8px 10px;
+        white-space: nowrap;
+      }
+
+      #page-analytics .an-toolbar {
+        padding: 10px 12px;
+        margin-bottom: 14px;
+        gap: 8px;
+      }
+
+      #page-analytics .an-preset-fg {
+        width: 100%;
+      }
+
+      #page-analytics .an-toolbar .ia-btn-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        width: 100%;
+      }
+
+      #page-analytics .an-toolbar .ia-btn {
+        flex: 1 1 auto;
+        text-align: center;
+        font-size: 11.5px;
+        padding: 6px 8px;
+      }
+
+      #page-analytics .an-period-lbl {
+        margin-left: 0;
+        font-size: 11px;
+      }
+
+      #page-analytics .an-sec-card {
+        padding: 14px;
+        margin-bottom: 14px;
+      }
+
+      #page-analytics .an-paddy-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
       }
 
       .mobile-nav-item.active {
@@ -3351,6 +3451,10 @@
     {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
     <div class="page" id="page-analytics">
       <div class="ph ph-sticky">
+        <div class="mobile-header-brand">
+          <img src="/{{ industry_logo }}" alt="Logo" class="m-logo" />
+          <div class="m-title">{{ industry_name }}</div>
+        </div>
         <div class="screen-header-title">
           <div class="pt">Analytics &amp; Smart Search</div>
           <div class="ps">Current Season Performance, Paddy Avg Pricing &amp; Instant Data Lookup</div>
@@ -3383,15 +3487,15 @@
 
         <!-- Season / Date Window Controls -->
         <div class="an-toolbar">
-          <div class="fg">
+          <div class="fg an-desktop-only">
             <span class="fl">From Date</span>
             <input type="date" id="an-from" class="an-sel" onchange="onAnCustomDate()" />
           </div>
-          <div class="fg">
+          <div class="fg an-desktop-only">
             <span class="fl">To Date</span>
             <input type="date" id="an-to" class="an-sel" onchange="onAnCustomDate()" />
           </div>
-          <div class="fg">
+          <div class="fg an-preset-fg">
             <span class="fl">Quick Range</span>
             <div class="ia-btn-group">
               <button type="button" class="ia-btn active" id="an-pre-season" onclick="setAnPreset('season')">Current Season (Oct 1–Now)</button>
@@ -5453,7 +5557,7 @@
     }
   </script>
 
-  <!-- Mobile Bottom Navigation Bar (Sales, Purchases, Journal, Filters, Logout) -->
+  <!-- Mobile Bottom Navigation Bar (Sales, Purchases, Journal, Analytics, Filters, Logout) -->
   <nav class="mobile-bottom-nav">
     <div class="mobile-nav-item active" data-page="orders" onclick="switchMobilePage('orders')">
       <span class="mobile-nav-icon">📈</span>
@@ -5467,7 +5571,13 @@
       <span class="mobile-nav-icon">📖</span>
       <span>Journal</span>
     </div>
-    <div class="mobile-nav-item" onclick="openMobileFilterDrawer()">
+    {% if show_analytics and user and (user.role == 'admin' or session.get('is_super_admin')) %}
+    <div class="mobile-nav-item" data-page="analytics" onclick="switchMobilePage('analytics')">
+      <span class="mobile-nav-icon">📊</span>
+      <span>Analytics</span>
+    </div>
+    {% endif %}
+    <div class="mobile-nav-item" id="m-nav-filters" onclick="openMobileFilterDrawer()">
       <span class="mobile-nav-icon">🔍</span>
       <span>Filters</span>
     </div>
@@ -5587,8 +5697,15 @@
       if (pageId === 'journal' && typeof loadJournal === 'function') {
         if (!jnlLoaded || !allJournal || allJournal.length === 0) loadJournal();
       }
+      const mFilterBtn = document.getElementById('m-nav-filters');
+      if (mFilterBtn) mFilterBtn.style.display = (pageId === 'analytics') ? 'none' : '';
+
       if (pageId === 'stocks' && typeof loadStocks === 'function') {
         if (!stocksLoaded) loadStocks();
+      }
+      if (pageId === 'analytics' && typeof loadAnalyticsOverview === 'function' && !analyticsLoaded) {
+        analyticsLoaded = true;
+        loadAnalyticsOverview(true);
       }
       if (pageId === 'audit') loadAuditTrail();
 
@@ -5856,6 +5973,7 @@
       const drawer = document.getElementById('mobileFilterDrawer');
       const backdrop = document.getElementById('mobileDrawerBackdrop');
       const activePage = document.querySelector('.main .page.active')?.id || 'page-orders';
+      if (activePage === 'page-analytics') return;
       const isJournal = (activePage === 'page-journal');
 
       document.querySelectorAll('.m-sales-pur-field').forEach(el => el.style.display = isJournal ? 'none' : 'flex');
@@ -6374,7 +6492,7 @@
 
       const html = `
         <!-- Section 1: Current Season / Period Headline KPIs -->
-        <div class="an-kpi-grid">
+        <div class="an-kpi-grid an-desktop-only">
           <div class="card gn">
             <div class="card-lbl">Total Sales Revenue</div>
             <div class="card-val">Rs. ${fmt(k.sales_amount, 0)}</div>
@@ -6417,7 +6535,7 @@
         </div>
 
         <!-- Section 2: Variety-Wise Breakdown -->
-        <div class="an-sec-card">
+        <div class="an-sec-card an-desktop-only">
           <div class="an-sec-hdr">
             <h3 class="an-sec-title">📦 Variety-Wise Pricing &amp; Volume</h3>
             <div class="ia-btn-group">
@@ -6429,7 +6547,7 @@
         </div>
 
         <!-- Section 3: Top Parties & Brokers -->
-        <div class="an-sec-card">
+        <div class="an-sec-card an-desktop-only">
           <div class="an-sec-hdr">
             <h3 class="an-sec-title">🏢 Top Parties &amp; Brokers</h3>
             <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
