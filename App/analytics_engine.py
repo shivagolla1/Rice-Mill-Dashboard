@@ -666,7 +666,7 @@ def get_analytics_overview(db_path, date_from=None, date_to=None, preset='season
             if 'paddy' not in r['variety'].lower():
                 continue
             q = float(r['qtl'] or 0.0)
-            gross_rice = round(q * 0.60, 2)
+            gross_rice = round(q * 0.55, 2)
             gross_veh = round(gross_rice / 300.0, 2)
             key = _extract_paddy_rice_key(r['variety'])
             sold_rice = round(raw_rice_sold_by_key.get(key, 0.0), 2) if key else 0.0

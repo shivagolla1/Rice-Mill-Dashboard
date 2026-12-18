@@ -6506,8 +6506,9 @@
 
       const paddyHtml = (k.paddy_rates && k.paddy_rates.length)
         ? k.paddy_rates.map(p => {
-            const grossRice = (p.gross_rice_qtl !== undefined) ? p.gross_rice_qtl : (p.qtl * 0.60);
+            const grossRice = (p.gross_rice_qtl !== undefined) ? p.gross_rice_qtl : (p.qtl * 0.55);
             const grossVeh = (p.gross_vehicles !== undefined) ? p.gross_vehicles : (grossRice / 300);
+            const soldRice = (p.sold_rice_qtl !== undefined) ? p.sold_rice_qtl : 0;
             const balRice = (p.balance_rice_qtl !== undefined) ? p.balance_rice_qtl : grossRice;
             const balVeh = (p.balance_vehicles !== undefined) ? p.balance_vehicles : (balRice / 300);
             return `
@@ -6517,6 +6518,7 @@
                 <span class="an-paddy-k">Avg. Price</span><span class="an-paddy-col">:</span><span class="an-paddy-v an-paddy-v-rate">Rs. ${fmt(p.avg_rate, 2)} /Qtl</span>
                 <span class="an-paddy-k">Total</span><span class="an-paddy-col">:</span><span class="an-paddy-v">${fmt(p.qtl, 2)} Qtl (${fmtN(p.bags)} bags)</span>
                 <span class="an-paddy-k">Production</span><span class="an-paddy-col">:</span><span class="an-paddy-v">🚚 ${fmt(grossVeh, 2)} Vehicles (${fmt(grossRice, 2)} Qtl rice)</span>
+                <span class="an-paddy-k">Sold</span><span class="an-paddy-col">:</span><span class="an-paddy-v">${fmt(soldRice, 2)} Qtl rice</span>
                 <span class="an-paddy-k">Balance</span><span class="an-paddy-col">:</span><span class="an-paddy-v an-paddy-v-bal">🚚 ${fmt(balVeh, 2)} Vehicles left (${fmt(balRice, 2)} Qtl rice)</span>
               </div>
             </div>`;
@@ -6562,7 +6564,7 @@
         <div class="an-sec-card">
           <div class="an-sec-hdr">
             <h3 class="an-sec-title">🌾 Weighted Avg Purchase Rate by Paddy Variety</h3>
-            <span style="font-size:12px; color:var(--tx3);">Balance: <strong style="color:var(--tx);">${fmt(k.paddy_total_vehicles || 0, 2)} Vehicles</strong> (Production: ${fmt(k.paddy_total_gross_vehicles || 0, 2)}) • 60% Raw Rice • 300 Qtl/vehicle</span>
+            <span style="font-size:12px; color:var(--tx3);">Balance: <strong style="color:var(--tx);">${fmt(k.paddy_total_vehicles || 0, 2)} Vehicles</strong> (Production: ${fmt(k.paddy_total_gross_vehicles || 0, 2)}) • 55% Raw Rice • 300 Qtl/vehicle</span>
           </div>
           <div class="an-paddy-grid">${paddyHtml}</div>
         </div>
